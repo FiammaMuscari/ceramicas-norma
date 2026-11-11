@@ -13,7 +13,7 @@ import {
 } from "../inventario";
 import { formatoPrecio } from "../precio";
 import { iaDisponible, interpretarConIA } from "./ia";
-import { interpretarConReglas, leerTituloYPrecio } from "./reglas";
+import { interpretarConReglas, leerTituloYPrecio, normalizar } from "./reglas";
 import type { Borrador, Conversacion, Intencion, MensajeEntrante } from "./tipos";
 
 // ---------- Estado de cada conversación ----------
@@ -145,9 +145,18 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   if (fotoId && conv.borrador && !conv.borrador.foto && !/\d/.test(texto ?? "")) int.accion = "agregar";
   // Una foto siempre es para una pieza nueva, salvo que diga que es para una existente.
   if (fotoId && int.accion !== "cambiar_foto") int.accion = "agregar";
-  // "sale 15 mil" o "se llama taza" mientras hay una pieza a medio cargar: completa esa pieza.
-  if (conv.borrador && int.pieza === null && (int.accion === "cambiar_precio" || int.accion === "cambiar_titulo"))
-    int.accion = "agregar";
+  // Mientras carga una pieza nueva, lo que dice (nombre, precio, "es la número 3") es para ESA pieza.
+  // Solo se toca una pieza existente si lo dice claro: "cambiá la 2", "la 2 ahora sale…".
+  if (conv.borrador && (int.accion === "cambiar_precio" || int.accion === "cambiar_titulo")) {
+    const dicho = normalizar(`${texto ?? ""} ${int.transcripcion ?? ""}`);
+    const existe = int.pieza !== null && (await buscarPieza(int.pieza)) !== undefined;
+    const pideCambiarOtra = existe && /\b(cambi\w*|ahora|modific\w*)\b/.test(dicho);
+    if (!pideCambiarOtra) {
+      int.accion = "agregar";
+      int.pieza = null;
+    }
+  }
+  console.log("[bot] entendí:", JSON.stringify({ ...int, transcripcion: int.transcripcion?.slice(0, 120) }));
 
   if (int.transcripcion) salida.push(`🎤 Escuché: «${int.transcripcion}»`);
 
@@ -328,8 +337,8 @@ async function agregar(
     const revisar = b.dudoso || int.seguridad === "baja" ? "⚠️ Puede que haya escuchado mal, revisalo bien.\n\n" : "";
     return [
       ...avisos,
-      `${revisar}📋 ¿Publico esta pieza?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
-        "Respondé *SÍ* para publicarla.\nSi algo está mal, decime lo correcto. Por ejemplo: «sale 9 mil» o «se llama Taza grande».",
+      `${revisar}📋 ¿Está todo bien?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
+        "Respondé *SÍ* para publicarla en la página.\n\n¿Querés cambiar algún dato? Decime cuál, por ejemplo: «el nombre es Taza grande», «sale 9 mil» o mandame otra foto.",
     ];
   }
 

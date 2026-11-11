@@ -54,6 +54,11 @@ Acciones posibles:
 - no_entendi: no queda claro qué quiere.
 
 Reglas:
+- MUY IMPORTANTE: si hay una pieza a medio cargar, todo lo que diga (nombre, precio, "es la número 3") es para ESA pieza nueva: acción agregar, pieza=null. Los números de pieza los pone el sistema solo; si menciona un número mientras carga una pieza nueva, ignoralo. Solo es otra acción si dice claramente vender, sacar o cambiar una pieza que ya existe ("vendí la 2", "cambiá el precio de la 2").
+- Distinguí bien los tres datos:
+  · titulo = QUÉ es la pieza, como iría en una etiqueta: "es un set de animales" → "Set de animales"; "subí esta taza verde" → "Taza verde". Sin artículos ("un", "una", "el"), sin verbos ("es", "subí", "sale") y sin el precio.
+  · precio = cuánto sale, en pesos.
+  · pieza = número de una pieza que YA está en el inventario. Nunca uses un número dicho como precio ni como parte del nombre.
 - Precios en pesos argentinos, número entero. "15 mil", "quince mil", "15 lucas", "15k", "15.000" = 15000. Un número suelto chico como precio ("sale 12") significa miles: 12000.
 - "la 7", "la número 7", "pieza 7" se refiere a la pieza N° 7. Si nombra la pieza ("el jarrón azul"), buscá su número en el inventario por parecido de nombre, aunque el audio esté mal transcripto ("jarra azul" = "Jarrón azul"). Si nombra una pieza, NO uses la última pieza tocada. Si hay más de una que coincide, pieza=null y seguridad="baja".
 - Si corrige algo sin decir qué pieza ("no, el precio es 12 mil", "se llama taza, no tasa"), es la última pieza que tocó, o la que está a medio cargar si hay una (en ese caso la acción es agregar).
