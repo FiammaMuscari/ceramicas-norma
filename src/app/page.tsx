@@ -6,7 +6,7 @@ import { Actualizador } from "@/components/Actualizador";
 import { BotonInstalar } from "@/components/BotonInstalar";
 import { BarraWhatsApp } from "@/components/BarraWhatsApp";
 import { IconoWhatsApp } from "@/components/IconoWhatsApp";
-import { Corazon, IconoJarra, Ramillete, Ramita } from "@/components/Botanica";
+import { Corazon, IconoJarra, Ramillete, Ramita, RamitaTitulo } from "@/components/Botanica";
 
 const whatsapp = (mensaje: string) =>
   `https://wa.me/${config.telefonoNorma}?text=${encodeURIComponent(mensaje)}`;
@@ -192,15 +192,15 @@ async function Catalogo() {
 
 function TituloSeccion({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-center gap-2 sm:gap-4">
-      <Ramita linea hojas={4} className="w-14 shrink-0 -scale-x-100 rotate-[195deg] sm:w-20" />
+    <div className="flex items-center justify-center gap-1 sm:gap-3">
+      <RamitaTitulo espejo className="hidden w-24 shrink-0 sm:block lg:w-28" />
       <h2
         id={id}
         className="font-titulo rounded-full border-2 border-rosa-fuerte bg-rosa px-6 py-1.5 text-2xl font-semibold whitespace-nowrap sm:px-8 sm:text-4xl"
       >
         {children}
       </h2>
-      <Ramita linea hojas={4} className="w-14 shrink-0 rotate-[-15deg] sm:w-20" />
+      <RamitaTitulo className="hidden w-24 shrink-0 sm:block lg:w-28" />
     </div>
   );
 }

@@ -58,6 +58,75 @@ export function Ramita({
   );
 }
 
+/** Hoja más fina para la ramita horizontal: base en (0,0), largo 22. */
+const HOJITA = "M0 0 C 5 -6, 15 -7, 22 0 C 15 7, 5 6, 0 0 Z";
+
+/**
+ * Ramita horizontal para acompañar títulos: tallo apenas curvo, pares de hojas
+ * que se achican hacia la punta y una florcita rosa en la base (del lado del título).
+ * Dibujada mirando a la derecha; para el lado izquierdo, usar `espejo`.
+ */
+export function RamitaTitulo({ className, espejo = false }: { className?: string; espejo?: boolean }) {
+  const pares = [
+    { x: 22, escala: 1 },
+    { x: 44, escala: 0.92 },
+    { x: 65, escala: 0.82 },
+    { x: 84, escala: 0.7 },
+  ];
+  const yTallo = (x: number) => 24 - Math.sin((x / 118) * Math.PI) * 4;
+  return (
+    <svg
+      viewBox="0 0 124 48"
+      aria-hidden
+      className={`${className ?? ""} ${espejo ? "-scale-x-100" : ""}`}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M10 24 C 40 18, 80 18, 116 24" stroke="var(--color-hoja-oscura)" strokeWidth="2" />
+      {pares.map(({ x, escala }) =>
+        [-1, 1].map((lado) => (
+          <path
+            key={`${x}${lado}`}
+            d={HOJITA}
+            transform={`translate(${x} ${yTallo(x).toFixed(1)}) rotate(${lado * 40}) scale(${escala})`}
+            fill="var(--color-hoja)"
+            fillOpacity="0.7"
+            stroke="var(--color-hoja-oscura)"
+            strokeWidth="1.5"
+          />
+        )),
+      )}
+      {/* Hoja de la punta */}
+      <path
+        d={HOJITA}
+        transform={`translate(100 ${yTallo(100).toFixed(1)}) rotate(-8) scale(0.65)`}
+        fill="var(--color-hoja)"
+        fillOpacity="0.7"
+        stroke="var(--color-hoja-oscura)"
+        strokeWidth="1.5"
+      />
+      {/* Florcita en la base */}
+      <g transform="translate(9 24)">
+        {[0, 72, 144, 216, 288].map((g) => (
+          <ellipse
+            key={g}
+            cx="0"
+            cy="-4.6"
+            rx="3.4"
+            ry="4.8"
+            transform={`rotate(${g})`}
+            fill="var(--color-flor)"
+            stroke="var(--color-flor-oscura)"
+            strokeWidth="1"
+          />
+        ))}
+        <circle r="2.2" fill="var(--color-flor-oscura)" />
+      </g>
+    </svg>
+  );
+}
+
 /** Flor de cinco pétalos, rosa suave. */
 export function Flor({ className }: { className?: string }) {
   return (
