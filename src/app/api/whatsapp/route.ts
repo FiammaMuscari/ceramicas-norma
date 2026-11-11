@@ -114,14 +114,31 @@ async function enviarTexto(para: string, texto: string) {
         text: { body: texto, preview_url: true },
       }),
     });
-  let res = await intentar(para);
-  // Celulares de Argentina: WhatsApp los manda como "549…", pero la lista de números de prueba
-  // de Meta a veces los tiene sin el 9 ("54…"). Si Meta rechaza el destinatario, probamos así.
-  if (!res.ok && para.startsWith("549")) {
+  // Celulares de Argentina: WhatsApp los manda como "549 223 1234567", pero Meta a veces solo
+  // acepta el formato viejo "54 223 15 1234567". Probamos variantes y recordamos la que funciona.
+  const recordado = formatoQueAnda.get(para);
+  const opciones = recordado ? [recordado] : variantesArgentina(para);
+  let res: Response | undefined;
+  for (const to of opciones) {
+    res = await intentar(to);
+    if (res.ok) {
+      formatoQueAnda.set(para, to);
+      return;
+    }
     const error = await res.clone().json().catch(() => null);
-    if (error?.error?.code === 131030) res = await intentar("54" + para.slice(3));
+    if (error?.error?.code !== 131030) break; // otro error: no tiene sentido seguir probando
   }
-  if (!res.ok) console.error("[whatsapp] no pude enviar:", await res.text());
+  if (res) console.error("[whatsapp] no pude enviar:", await res.text());
+}
+
+const formatoQueAnda = new Map<string, string>();
+
+/** "5492231234567" → el mismo, sin el 9, y con "15" después de la característica (2, 3 o 4 dígitos). */
+function variantesArgentina(numero: string): string[] {
+  if (!/^549\d{10}$/.test(numero)) return [numero];
+  const resto = numero.slice(3); // característica + número, 10 dígitos
+  const conQuince = [3, 2, 4].map((n) => `54${resto.slice(0, n)}15${resto.slice(n)}`);
+  return [numero, `54${resto}`, ...conQuince];
 }
 
 async function marcarLeido(id: string) {
