@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { after } from "next/server";
+import { almacen } from "@/lib/almacen";
 import { esAdministrador } from "@/lib/config";
 import { quedanWhapi, sumarWhapi } from "@/lib/cuota";
 import { procesarMensaje } from "@/lib/bot/motor";
@@ -7,13 +8,19 @@ import type { Adjunto, MensajeEntrante } from "@/lib/bot/tipos";
 
 /**
  * Webhook de WhatsApp por Whapi.Cloud (Sandbox gratis).
- * El número del bot es un WhatsApp común vinculado por QR, así que:
- *  - SOLO se responde a Norma (ADMIN_NUMEROS). El resto de los chats de ese número se ignora.
- *  - Se ignoran grupos y los mensajes que manda el propio bot.
+ *
+ * Funciona de dos maneras (se pueden usar las dos):
+ *  1. El WhatsApp de Norma está vinculado a Whapi y ella le escribe al chat «Mensaje para mí».
+ *     El bot lee ese chat y responde ahí mismo.
+ *  2. El bot vive en otro número y Norma le escribe a ese número.
+ *
+ * Siempre: se ignoran los chats con compradores, los grupos y los mensajes que mandó el bot.
  * Variables: WHAPI_TOKEN, WHAPI_SECRETO (Whapi lo manda en el encabezado X-Norma-Secreto).
  */
 const API = "https://gate.whapi.cloud";
 const token = () => process.env.WHAPI_TOKEN ?? "";
+/** Encabezado de cada respuesta, para distinguirla de lo que escribe Norma en «Mensaje para mí». */
+const FIRMA_BOT = "🤖 *Mi página*";
 
 type MensajeWhapi = {
   id: string;
@@ -21,6 +28,7 @@ type MensajeWhapi = {
   type: string;
   chat_id: string;
   from: string;
+  source?: string;
   text?: { body: string };
   image?: { id: string; mime_type: string; caption?: string; link?: string };
   voice?: { id: string; mime_type: string; link?: string };
@@ -41,13 +49,19 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const mensajes: MensajeWhapi[] = Array.isArray(body?.messages) ? body.messages : [];
 
-  const paraNorma = mensajes.filter(
-    (m) =>
-      !m.from_me &&
-      !m.chat_id?.endsWith("@g.us") &&
-      esAdministrador(numeroDe(m)) &&
-      !procesados.has(m.id),
-  );
+  const enviados = await idsEnviados();
+  const paraNorma = mensajes.filter((m) => {
+    if (!m.id || procesados.has(m.id) || enviados.includes(m.id)) return false;
+    if (!m.chat_id?.endsWith("@s.whatsapp.net")) return false; // grupos, canales, estados
+    const numeroChat = m.chat_id.split("@")[0];
+    // 1. Norma en «Mensaje para mí»: lo escribió ella (no la API) en el chat con su propio número.
+    if (m.from_me) {
+      const esSuChat = esAdministrador(numeroChat) && esAdministrador((m.from ?? numeroChat).split("@")[0]);
+      return esSuChat && m.source !== "api" && !textoDe(m).startsWith(FIRMA_BOT);
+    }
+    // 2. Norma le escribe al número del bot.
+    return esAdministrador(numeroDe(m));
+  });
   for (const m of paraNorma) procesados.add(m.id);
   if (procesados.size > 1000) procesados.clear();
 
@@ -65,7 +79,7 @@ export async function POST(request: Request) {
           const respuestas = entrada
             ? await procesarMensaje(entrada)
             : ["Por ahora entiendo fotos, audios y mensajes de texto 🙂"];
-          let texto = respuestas.join("\n\n");
+          let texto = `${FIRMA_BOT}\n\n${respuestas.join("\n\n")}`;
           const despues = await quedanWhapi();
           if (despues.mensajesHoy <= 15) texto += `\n\n⚠️ Por hoy me quedan ${despues.mensajesHoy - 1} mensajes.`;
           await enviar(m.chat_id, texto);
@@ -107,6 +121,19 @@ async function descargar(id: string, mime: string, link?: string): Promise<Adjun
   return { buffer: Buffer.from(await res.arrayBuffer()), mime: mime.split(";")[0] === "audio/ogg" ? "audio/ogg" : mime };
 }
 
+function textoDe(m: MensajeWhapi) {
+  return m.text?.body ?? m.image?.caption ?? "";
+}
+
+// IDs de los mensajes que mandó el bot, para no leerlos como si fueran de Norma
+// (en «Mensaje para mí» las respuestas del bot también llegan como mensajes propios).
+const CLAVE_ENVIADOS = "whapi-enviados";
+type Enviados = { ids: string[] };
+
+async function idsEnviados() {
+  return (await almacen().leer<Enviados>(CLAVE_ENVIADOS, { ids: [] })).ids;
+}
+
 async function enviar(para: string, texto: string) {
   const res = await fetch(`${API}/messages/text`, {
     method: "POST",
@@ -114,5 +141,14 @@ async function enviar(para: string, texto: string) {
     body: JSON.stringify({ to: para, body: texto }),
   });
   await sumarWhapi(1, 1);
-  if (!res.ok) console.error("[whapi] no pude enviar:", res.status, await res.text());
+  if (!res.ok) {
+    console.error("[whapi] no pude enviar:", res.status, await res.text());
+    return;
+  }
+  const id = (await res.json().catch(() => null))?.message?.id;
+  if (id) {
+    await almacen().actualizar<Enviados, void>(CLAVE_ENVIADOS, { ids: [] }, (d) => {
+      d.ids = [...d.ids, id].slice(-100);
+    });
+  }
 }
