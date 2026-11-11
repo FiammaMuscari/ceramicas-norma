@@ -134,7 +134,8 @@ export function almacen(): Almacen {
   if (!instancia) {
     const url = process.env.SUPABASE_URL;
     const clave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    instancia = url && clave ? almacenSupabase(url, clave) : almacenLocal();
+    // ALMACEN=archivos fuerza la carpeta data/ (para probar en la compu sin tocar los datos publicados).
+    instancia = url && clave && process.env.ALMACEN !== "archivos" ? almacenSupabase(url, clave) : almacenLocal();
   }
   return instancia;
 }

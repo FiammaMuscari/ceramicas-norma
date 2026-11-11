@@ -161,10 +161,11 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   return salida;
 }
 
-function queFalta(b: Borrador): "foto" | "precio" | "titulo" | null {
+/** Siempre en el mismo orden, una cosa por vez: 1) foto, 2) nombre, 3) precio. */
+function queFalta(b: Borrador): "foto" | "titulo" | "precio" | null {
   if (!b.foto) return "foto";
+  if (!b.titulo) return "titulo";
   if (!b.precio) return "precio";
-  if (!b.titulo && !b.tituloSugerido) return "titulo";
   return null;
 }
 
@@ -176,6 +177,9 @@ function respuestaAlBorrador(texto: string, b: Borrador, confirmando: boolean, u
   const { titulo, precio } = leerTituloYPrecio(texto);
   const cambiaPrecio = !b.precio || confirmando;
   const cambiaNombre = !b.titulo || confirmando;
+  // Si el bot preguntó el nombre y contesta algo corto sin números ("Taza verde"), es el nombre.
+  if (b.foto && !b.titulo && titulo && !precio && !/\d/.test(texto) && texto.split(/\s+/).length <= 6)
+    return intencionVacia("agregar", { titulo });
   // Con IA, las reglas solo contestan lo inequívoco ("15 mil"); lo demás lo entiende la IA.
   if (usarIA) {
     return cambiaPrecio && precio && !titulo ? intencionVacia("agregar", { precio }) : null;
@@ -201,7 +205,11 @@ async function ejecutar(
         delete conv.pendienteFoto;
         return ejecutar(p, conv, foto, true);
       }
-      return ["👍 Cuando quieras, mandame la foto de una pieza nueva con el nombre y el precio."];
+      // "Sí" al nombre que sugerí mirando la foto.
+      if (conv.borrador?.foto && !conv.borrador.titulo && conv.borrador.tituloSugerido) {
+        return agregar(intencionVacia("agregar", { titulo: conv.borrador.tituloSugerido }), conv, undefined, false);
+      }
+      return ["👍 Cuando quieras cargar una pieza nueva, mandame una foto 📷"];
     }
 
     case "no": {
@@ -216,6 +224,10 @@ async function ejecutar(
         delete conv.pendiente;
         delete conv.pendienteFoto;
         return ["Bueno, no cambié nada. Decímelo de nuevo, por favor."];
+      }
+      if (conv.borrador?.foto && !conv.borrador.titulo) {
+        delete conv.borrador.tituloSugerido;
+        return ["Bueno. ¿Cómo se llama la pieza?\nEscribilo o decilo en un audio."];
       }
       if (conv.ultimaPieza) {
         return [
@@ -282,38 +294,46 @@ async function agregar(
   if (int.titulo_sugerido && !b.titulo) b.tituloSugerido = int.titulo_sugerido;
 
   const falta = queFalta(b);
-  const anotado = [b.titulo && `*${b.titulo}*`, b.precio && formatoPrecio(b.precio)].filter(Boolean).join(", ");
+  // Lo que ya tenemos, para que Norma vea que no se perdió nada.
+  const anotado = [
+    b.foto && "📷 Foto ✔️",
+    b.titulo && `🏷️ *${b.titulo}*`,
+    b.precio && `💲 *${formatoPrecio(b.precio)}*`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const yaTengo = anotado ? `Ya tengo:\n${anotado}\n\n` : "";
+  const duda = b.dudoso ? "⚠️ Revisá que esté bien lo que anoté.\n\n" : "";
 
   if (falta === "foto") {
-    const duda = b.dudoso ? "\n(Si algo no está bien, decímelo ahora.)" : "";
-    return [...avisos, `${anotado ? `Anoté: ${anotado}.${duda}\n\n` : ""}Ahora mandame una foto de la pieza 📷`];
+    return [...avisos, `${duda}${yaTengo}*Paso 1 de 3* 📷\nMandame una foto de la pieza.`];
+  }
+  if (falta === "titulo") {
+    const ejemplo = b.tituloSugerido ?? "Taza verde";
+    const sugerencia = b.tituloSugerido
+      ? `\n\nSi querés que se llame *${b.tituloSugerido}*, respondé *SÍ*.`
+      : "";
+    return [
+      ...avisos,
+      `${duda}${yaTengo}*Paso 2 de 3* 🏷️\n¿Cómo se llama la pieza?\nPor ejemplo: «${ejemplo}»${sugerencia}`,
+    ];
   }
   if (falta === "precio") {
-    const nombre = b.titulo
-      ? `Anoté la foto de *${b.titulo}*.`
-      : b.tituloSugerido
-        ? `Anoté la foto. Le voy a poner de nombre *${b.tituloSugerido}* (si querés otro, decímelo).`
-        : "Anoté la foto.";
-    const pedido = !b.titulo && !b.tituloSugerido
-      ? "¿Cómo se llama y cuánto sale?\nPor ejemplo: «Taza verde, 8 mil»"
-      : "¿Cuánto sale?";
-    return [...avisos, `📷 ${nombre}\n\n${pedido}`];
+    return [...avisos, `${duda}${yaTengo}*Paso 3 de 3* 💲\n¿Cuánto sale *${b.titulo}*?\nPor ejemplo: «8 mil»`];
   }
-  if (falta === "titulo") return [...avisos, "¿Cómo se llama la pieza?\nPor ejemplo: «Taza verde»"];
 
   // Antes de publicar, siempre le mostramos el resumen y esperamos su SÍ.
   if (!confirmado) {
     conv.pendiente = intencionVacia("agregar");
     const revisar = b.dudoso || int.seguridad === "baja" ? "⚠️ Puede que haya escuchado mal, revisalo bien.\n\n" : "";
-    const nombre = b.titulo ? `*${b.titulo}*` : `*${b.tituloSugerido}* _(lo puse yo mirando la foto)_`;
     return [
       ...avisos,
-      `${revisar}📋 ¿Publico esta pieza?\n\n📷 Foto: lista\n🏷️ Nombre: ${nombre}\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
+      `${revisar}📋 ¿Publico esta pieza?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
         "Respondé *SÍ* para publicarla.\nSi algo está mal, decime lo correcto. Por ejemplo: «sale 9 mil» o «se llama Taza grande».",
     ];
   }
 
-  const pieza = await agregarPieza((b.titulo ?? b.tituloSugerido)!, b.precio!, b.foto!);
+  const pieza = await agregarPieza(b.titulo!, b.precio!, b.foto!);
   delete conv.borrador;
   conv.ultimaPieza = pieza.numero;
   return [
@@ -421,8 +441,8 @@ function textoAyuda() {
   return [
     "¡Hola Norma! 👋 Así se usa:",
     "",
-    "📷 *Pieza nueva:* mandá una foto y escribí (o decí en un audio) el nombre y el precio.",
-    "Por ejemplo: «Jarrón azul 15 mil»",
+    "📷 *Pieza nueva:* mandá una foto. Después te pregunto el nombre y el precio, de a uno.",
+    "(Si querés, podés mandar todo junto: foto + «Jarrón azul 15 mil»)",
     "",
     "✅ *Vendiste algo:* «vendí la 7»",
     "💲 *Cambiar precio:* «la 7 sale 12 mil»",

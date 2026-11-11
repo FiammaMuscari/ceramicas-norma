@@ -30,10 +30,11 @@ const azul = await foto("#2a5d8f");
 const marron = await foto("#8b5a2b");
 
 await paso("Saludo muestra la ayuda", { texto: "hola" }, "Así se usa");
+await paso("Pedir agregar arranca en el paso 1", { texto: "quiero agregar una pieza" }, "Paso 1 de 3", "foto");
 await paso("Foto con nombre y precio pide confirmar", { img: azul, texto: "Jarrón azul 15 mil" }, "¿Publico esta pieza?", "Jarrón azul", "$ 15.000");
 await paso("SÍ publica", { texto: "sí" }, "Publicada", "N° 1");
-await paso("Foto sola pide nombre y precio", { img: marron }, "¿Cómo se llama y cuánto sale?");
-await paso("Solo el nombre pide el precio", { texto: "Plato hondo" }, "¿Cuánto sale?");
+await paso("Foto sola pide el nombre (paso 2)", { img: marron }, "Paso 2 de 3", "¿Cómo se llama la pieza?");
+await paso("Nombre pide el precio (paso 3)", { texto: "Plato hondo" }, "Paso 3 de 3", "¿Cuánto sale *Plato hondo*?");
 await paso("Precio en palabras pide confirmar", { texto: "quince mil quinientos" }, "¿Publico esta pieza?", "$ 15.500");
 await paso("NO no publica y pregunta qué cambiar", { texto: "no" }, "no la publiqué", "¿Qué cambio?");
 await paso("Corrige el precio y vuelve a confirmar", { texto: "16 mil" }, "¿Publico esta pieza?", "$ 16.000");

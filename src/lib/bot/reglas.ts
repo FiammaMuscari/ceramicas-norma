@@ -51,6 +51,9 @@ export function interpretarConReglas(texto: string): Intencion | null {
     return intencion("listar");
   if (/^(ayuda|hola|holi|buenas|buen dia|buenos dias|buenas tardes|buenas noches|menu|como se usa|como hago)( norma)?$/.test(t))
     return intencion("ayuda");
+  // "Quiero agregar una pieza", "subir una nueva", "cargar otra"
+  if (/\b(agregar|agrego|subir|subo|cargar|cargo|publicar|nueva|otra)\b.*\b(pieza|cosa|producto|una|otra)\b/.test(t) && !/\d/.test(t))
+    return intencion("agregar");
 
   const pieza = leerNumeroPieza(t);
 
