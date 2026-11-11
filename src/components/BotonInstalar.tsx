@@ -35,7 +35,7 @@ export function BotonInstalar() {
   if (instalada || (!evento && !esIphone)) return null;
 
   return (
-    <div className="rounded-[2rem] border-2 border-salvia-fuerte bg-salvia p-6">
+    <div className="mt-8 border-t-2 border-dashed border-arcilla pt-6">
       <p className="text-xl">¿Querés tener esta página a mano, como una aplicación?</p>
       <button
         type="button"

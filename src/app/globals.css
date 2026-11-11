@@ -92,3 +92,8 @@ body {
 dialog::backdrop {
   background: rgb(46 35 28 / 0.85);
 }
+
+/* Con la foto ampliada abierta, la página de atrás no se mueve. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}

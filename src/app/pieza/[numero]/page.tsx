@@ -69,7 +69,7 @@ async function Detalle({ params }: { params: Params }) {
           <h1 className="font-titulo text-3xl font-semibold text-balance">Esta pieza ya no está en la página</h1>
           <p className="mt-3 text-xl">Puede que Norma la haya sacado. Mirá las demás o escribile por WhatsApp.</p>
         </section>
-        <BarraWhatsApp href={`https://wa.me/${config.telefonoNorma}`} texto="Escribir a Norma" />
+        <BarraWhatsApp href={`https://wa.me/${config.telefonoNorma}`} texto="Escribir a Norma" ocultarCon={[]} />
       </>
     );
   }
@@ -115,15 +115,20 @@ async function Detalle({ params }: { params: Params }) {
               : "Pieza única, hecha a mano. Tocá el botón verde y Norma te responde por WhatsApp."}
           </p>
           <a
+            id="pedir-pieza"
             href={enlace}
-            className="flex min-h-16 items-center justify-center gap-3 rounded-full bg-wpp px-6 py-2 text-center text-xl leading-tight font-bold text-white shadow-sm hover:bg-wpp-oscuro"
+            className="flex min-h-16 items-center justify-center gap-2 rounded-full bg-wpp px-3 py-2 text-center text-lg leading-tight font-bold text-white shadow-sm hover:bg-wpp-oscuro sm:gap-3 sm:px-6 sm:text-xl"
           >
             <IconoWhatsApp className="size-7 shrink-0" />
             {vendida ? "Encargar una parecida" : "Pedir por WhatsApp"}
           </a>
         </div>
       </article>
-      <BarraWhatsApp href={enlace} texto={vendida ? "Encargar una parecida" : "Pedir esta pieza"} />
+      <BarraWhatsApp
+        href={enlace}
+        texto={vendida ? "Encargar una parecida" : "Pedir esta pieza"}
+        ocultarCon={["pedir-pieza"]}
+      />
     </>
   );
 }

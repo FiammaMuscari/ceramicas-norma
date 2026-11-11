@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useCallback, useState } from "react";
 import type { PiezaPublica } from "@/lib/catalogo";
 import { enlacePedido } from "@/lib/enlaces";
 import { formatoPrecio } from "@/lib/precio";
 import { TONOS } from "@/lib/tonos";
+import { FotoAmpliada } from "./FotoAmpliada";
 import { IconoWhatsApp } from "./IconoWhatsApp";
 
 export function Tarjeta({
@@ -22,7 +23,8 @@ export function Tarjeta({
   /** Las primeras fotos se cargan enseguida; las demás, cuando se llega a ellas. */
   prioridad?: boolean;
 }) {
-  const dialogo = useRef<HTMLDialogElement>(null);
+  const [ampliada, setAmpliada] = useState(false);
+  const cerrar = useCallback(() => setAmpliada(false), []);
   const vendida = pieza.estado === "vendida";
   const enlace = enlacePedido(telefono, sitio, pieza);
   const textoBoton = vendida ? "Encargar una parecida" : "Pedir por WhatsApp";
@@ -35,7 +37,7 @@ export function Tarjeta({
     >
       <button
         type="button"
-        onClick={() => dialogo.current?.showModal()}
+        onClick={() => setAmpliada(true)}
         className="group relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-[1.5rem] bg-arena"
         aria-label={`Ver más grande la foto de ${pieza.titulo}`}
       >
@@ -90,46 +92,9 @@ export function Tarjeta({
         </a>
       </div>
 
-      <dialog
-        ref={dialogo}
-        onClick={(e) => e.target === dialogo.current && dialogo.current.close()}
-        className="m-auto max-h-[100dvh] w-full max-w-4xl bg-transparent p-2 sm:p-4"
-        aria-label={pieza.titulo}
-      >
-        <div className="overflow-hidden rounded-[2rem] bg-papel">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={pieza.fotoGrande}
-            alt={pieza.titulo}
-            width={pieza.ancho}
-            height={pieza.alto}
-            className="max-h-[62dvh] w-full bg-arena object-contain"
-          />
-          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="font-titulo text-2xl font-semibold">
-              {pieza.titulo}{" "}
-              <span className="block font-sans font-bold text-terracota sm:inline">{formatoPrecio(pieza.precio)}</span>
-            </p>
-            <div className="grid gap-3 sm:flex">
-              <a
-                href={enlace}
-                className="flex min-h-16 items-center justify-center gap-3 rounded-full bg-wpp px-6 py-2 text-center text-xl leading-tight font-bold text-white hover:bg-wpp-oscuro"
-              >
-                <IconoWhatsApp className="size-7 shrink-0" />
-                {textoBoton}
-              </a>
-              <button
-                type="button"
-                onClick={() => dialogo.current?.close()}
-                className="min-h-16 rounded-full border-2 border-tinta bg-papel px-6 text-xl font-bold"
-                autoFocus
-              >
-                ✕ Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      </dialog>
+      {ampliada && (
+        <FotoAmpliada pieza={pieza} enlace={enlace} textoBoton={textoBoton} abierta={ampliada} alCerrar={cerrar} />
+      )}
     </article>
   );
 }

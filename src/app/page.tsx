@@ -23,40 +23,67 @@ export default function Inicio() {
         <ComoEncargar />
       </div>
 
-      <main className="relative mx-auto max-w-6xl px-4 pb-40 sm:px-6">
-        <Suspense fallback={<CargandoPiezas />}>
-          <Catalogo />
-        </Suspense>
+      <main className="relative mx-auto max-w-6xl px-4 pb-32 sm:px-6">
+        <div id="catalogo">
+          <Suspense fallback={<CargandoPiezas />}>
+            <Catalogo />
+          </Suspense>
+        </div>
 
-        <section
-          aria-labelledby="a-medida"
-          className="mt-14 rounded-[2rem] border-2 border-rosa-fuerte bg-rosa p-6 text-center sm:p-10"
-        >
-          <h2 id="a-medida" className="font-titulo text-3xl font-semibold text-balance sm:text-4xl">
-            ¿Buscás algo especial?
-          </h2>
-          <p className="mx-auto mt-3 max-w-xl text-xl text-balance">
-            Norma hace piezas a pedido: el color, el tamaño o el dibujo que te guste. Contale qué te imaginás.
-          </p>
-          <a
-            href={whatsapp(`Hola Norma, vi tu página y quería encargarte una pieza a medida.\n${config.urlSitio}`)}
-            className="mx-auto mt-6 flex min-h-16 max-w-sm items-center justify-center gap-3 rounded-full bg-wpp px-6 text-xl font-bold text-white shadow-sm hover:bg-wpp-oscuro"
-          >
-            <IconoWhatsApp className="size-7 shrink-0" />
-            Encargar a Norma
-          </a>
-        </section>
-
-        <footer className="mt-10 text-center">
-          <BotonInstalar />
-        </footer>
+        <PieDePagina />
       </main>
 
       <BarraWhatsApp
         href={whatsapp(`Hola Norma, vi tu página de cerámicas y quería hacerte una consulta.\n${config.urlSitio}`)}
         texto="Escribir a Norma"
+        ocultarCon={["catalogo", "contacto"]}
       />
     </div>
+  );
+}
+
+/** Pie de página: hablar con Norma (consulta o pieza a medida) y guardar la página en el celular. */
+function PieDePagina() {
+  return (
+    <footer
+      id="contacto"
+      aria-labelledby="hablar-con-norma"
+      className="relative mt-16 overflow-hidden rounded-[2rem] border-2 border-rosa-fuerte bg-rosa px-4 py-8 text-center sm:px-10 sm:py-12"
+    >
+      <Ramillete className="absolute -bottom-10 -left-10 h-36 w-36 rotate-180 opacity-70 sm:h-48 sm:w-48" />
+      <Ramillete espejo className="absolute -top-8 -right-10 h-32 w-32 opacity-70 sm:h-44 sm:w-44" />
+      <div className="relative">
+        <IconoJarra className="mx-auto size-14" />
+        <h2 id="hablar-con-norma" className="font-titulo mt-2 text-3xl font-semibold text-balance sm:text-4xl">
+          Hablá con Norma
+        </h2>
+        <p className="mx-auto mt-3 max-w-xl text-xl text-balance">
+          ¿Tenés una pregunta o querés una pieza a medida, con el color, el tamaño o el dibujo que te guste? Escribile:
+          te responde ella misma.
+        </p>
+        <div className="mx-auto mt-6 grid max-w-md gap-3">
+          <a
+            href={whatsapp(`Hola Norma, vi tu página de cerámicas y quería hacerte una consulta.\n${config.urlSitio}`)}
+            className="flex min-h-16 items-center justify-center gap-2 rounded-full bg-wpp px-3 py-2 text-center text-lg sm:text-xl leading-tight font-bold text-white shadow-sm hover:bg-wpp-oscuro"
+          >
+            <IconoWhatsApp className="size-7 shrink-0" />
+            Hacer una consulta
+          </a>
+          <a
+            href={whatsapp(`Hola Norma, vi tu página y quería encargarte una pieza a medida.\n${config.urlSitio}`)}
+            className="flex min-h-16 items-center justify-center gap-2 rounded-full border-2 border-wpp bg-papel px-3 py-2 text-center text-lg sm:text-xl leading-tight font-bold text-wpp hover:bg-wpp hover:text-white"
+          >
+            <IconoWhatsApp className="size-7 shrink-0" />
+            Encargar a medida
+          </a>
+        </div>
+        <BotonInstalar />
+        <p className="mt-8 text-lg text-tinta-suave">
+          <span className="font-titulo font-semibold">{config.nombreTienda}</span> · Piezas artesanales en cerámica, hechas a
+          mano
+        </p>
+      </div>
+    </footer>
   );
 }
 
