@@ -7,7 +7,7 @@ import type { Adjunto, MensajeEntrante } from "@/lib/bot/tipos";
  * Webhook de WhatsApp Cloud API (Meta).
  * Variables: WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_VERIFY_TOKEN.
  */
-const GRAPH = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION || "v23.0"}`;
+const GRAPH = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION || "v25.0"}`;
 
 // Meta llama a esto una vez para verificar el webhook.
 export async function GET(request: Request) {
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
           await enviarTexto(m.from, "Por ahora entiendo fotos, audios y mensajes de texto 🙂");
           continue;
         }
-        for (const r of await procesarMensaje(entrada)) await enviarTexto(m.from, r);
+        await enviarTexto(m.from, (await procesarMensaje(entrada)).join("\n\n"));
       } catch (e) {
         console.error("[whatsapp] error:", e);
       }
@@ -96,22 +96,31 @@ async function convertir(m: MensajeMeta): Promise<MensajeEntrante | null> {
 async function descargar(mediaId: string, mime: string): Promise<Adjunto> {
   const auth = { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` };
   const info = await fetch(`${GRAPH}/${mediaId}`, { headers: auth }).then((r) => r.json());
+  if (!info?.url) throw new Error(`Meta no dio la dirección del archivo ${mediaId}: ${JSON.stringify(info).slice(0, 200)}`);
   const res = await fetch(info.url, { headers: auth });
   if (!res.ok) throw new Error(`No pude descargar el archivo ${mediaId}`);
   return { buffer: Buffer.from(await res.arrayBuffer()), mime };
 }
 
 async function enviarTexto(para: string, texto: string) {
-  const res = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: para,
-      type: "text",
-      text: { body: texto, preview_url: true },
-    }),
-  });
+  const intentar = (to: string) =>
+    fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to,
+        type: "text",
+        text: { body: texto, preview_url: true },
+      }),
+    });
+  let res = await intentar(para);
+  // Celulares de Argentina: WhatsApp los manda como "549…", pero la lista de números de prueba
+  // de Meta a veces los tiene sin el 9 ("54…"). Si Meta rechaza el destinatario, probamos así.
+  if (!res.ok && para.startsWith("549")) {
+    const error = await res.clone().json().catch(() => null);
+    if (error?.error?.code === 131030) res = await intentar("54" + para.slice(3));
+  }
   if (!res.ok) console.error("[whatsapp] no pude enviar:", await res.text());
 }
 
