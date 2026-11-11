@@ -10,6 +10,8 @@ const atkinson = Atkinson_Hyperlegible({
 });
 
 export const metadata: Metadata = {
+  // Para que los links de vista previa (fotos de las piezas) salgan con la dirección completa.
+  metadataBase: new URL(process.env.SITIO_URL || "http://localhost:3000"),
   title: process.env.NOMBRE_TIENDA || "Cerámicas de Norma",
   description: "Piezas de cerámica hechas a mano por Norma. Para comprar o encargar, escribile por WhatsApp.",
   appleWebApp: { capable: true, title: "Norma", statusBarStyle: "default" },

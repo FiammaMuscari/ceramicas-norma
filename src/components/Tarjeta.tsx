@@ -3,15 +3,14 @@
 import { useRef } from "react";
 import type { Pieza } from "@/lib/inventario";
 import { formatoPrecio } from "@/lib/precio";
+import { enlacePedido } from "@/lib/enlaces";
 import { IconoWhatsApp } from "./IconoWhatsApp";
 
-export function Tarjeta({ pieza, telefono }: { pieza: Pieza; telefono: string }) {
+export function Tarjeta({ pieza, telefono, sitio }: { pieza: Pieza; telefono: string; sitio: string }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const vendida = pieza.estado === "vendida";
-  const mensaje = vendida
-    ? `Hola Norma, vi en tu página la pieza N° ${pieza.numero} (${pieza.titulo}) que ya se vendió. ¿Me podrías hacer una parecida?`
-    : `Hola Norma, me interesa la pieza N° ${pieza.numero} (${pieza.titulo}) que vi en tu página.`;
-  const enlace = `https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`;
+  const enlace = enlacePedido(telefono, sitio, pieza);
+  const textoBoton = vendida ? "Encargar una parecida" : "Pedir por WhatsApp";
   const foto = (t: "chica" | "grande") => `/api/foto/${pieza.foto}?t=${t}`;
 
   return (
@@ -58,7 +57,7 @@ export function Tarjeta({ pieza, telefono }: { pieza: Pieza; telefono: string })
           className="mt-auto flex min-h-16 items-center justify-center gap-3 rounded-2xl bg-wpp px-4 text-xl font-bold text-white hover:bg-wpp-oscuro"
         >
           <IconoWhatsApp className="size-7 shrink-0" />
-          {vendida ? "Encargar una parecida" : "Pedir por WhatsApp"}
+          {textoBoton}
         </a>
       </div>
 
@@ -75,14 +74,23 @@ export function Tarjeta({ pieza, telefono }: { pieza: Pieza; telefono: string })
             <p className="text-2xl font-bold">
               N° {pieza.numero} · {pieza.titulo} · <span className="text-terracota">{formatoPrecio(pieza.precio)}</span>
             </p>
-            <button
-              type="button"
-              onClick={() => dialogo.current?.close()}
-              className="min-h-14 rounded-2xl bg-tinta px-6 text-xl font-bold text-white"
-              autoFocus
-            >
-              ✕ Cerrar
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <a
+                href={enlace}
+                className="flex min-h-14 items-center justify-center gap-3 rounded-2xl bg-wpp px-5 text-xl font-bold text-white hover:bg-wpp-oscuro"
+              >
+                <IconoWhatsApp className="size-7 shrink-0" />
+                {textoBoton}
+              </a>
+              <button
+                type="button"
+                onClick={() => dialogo.current?.close()}
+                className="min-h-14 rounded-2xl bg-tinta px-6 text-xl font-bold text-white"
+                autoFocus
+              >
+                ✕ Cerrar
+              </button>
+            </div>
           </div>
         </div>
       </dialog>

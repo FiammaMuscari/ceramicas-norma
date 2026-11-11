@@ -3,10 +3,12 @@ export const ACCIONES = [
   "vender",
   "disponible",
   "sacar",
+  "sacar_vendidas",
   "cambiar_precio",
   "cambiar_titulo",
   "cambiar_foto",
   "listar",
+  "ventas",
   "deshacer",
   "si",
   "no",
@@ -19,6 +21,8 @@ export type Accion = (typeof ACCIONES)[number];
 export type Intencion = {
   accion: Accion;
   pieza: number | null;
+  /** Varias piezas a la vez: "vendí la 2, la 4 y la 5". */
+  piezas?: number[] | null;
   titulo: string | null;
   precio: number | null;
   /** Lo que se escuchó del audio, para mostrárselo a Norma. */
@@ -42,7 +46,22 @@ export type Conversacion = {
   /** Acción que espera un SÍ o un NO. */
   pendiente?: Intencion;
   ultimaPieza?: number;
+  /** Fotos que mandó juntas y esperan su turno para cargarse, una por vez. */
+  fotosEnEspera?: { foto: string; texto?: string }[];
+  /** Algo que el bot preguntó con el menú y espera respuesta (ej. el precio nuevo de la 3). */
+  esperando?: { accion: "cambiar_precio" | "cambiar_titulo" | "cambiar_foto"; pieza: number };
   actualizado: string;
+};
+
+/** Botón de respuesta rápida: al tocarlo, el bot recibe `id` como si Norma lo hubiera escrito. */
+export type Boton = { id: string; titulo: string };
+
+export type Respuesta = {
+  texto: string;
+  /** Hasta 3 botones debajo del mensaje. */
+  botones?: Boton[];
+  /** Una lista para elegir (hasta 10 opciones), se abre con un botón. */
+  lista?: { boton: string; opciones: (Boton & { descripcion?: string })[] };
 };
 
 export type Adjunto = { buffer: Buffer; mime: string };

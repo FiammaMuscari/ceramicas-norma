@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 
+type Opcion = { id: string; titulo: string; descripcion?: string };
 type Burbuja =
   | { de: "yo"; texto?: string; foto?: string; audio?: string }
-  | { de: "bot"; texto: string };
+  | { de: "bot"; texto: string; botones?: Opcion[]; lista?: { boton: string; opciones: Opcion[] } };
 
 /** Convierte lo grabado en el navegador (webm/ogg) a WAV mono 16 kHz, que entienden Gemini y Whisper. */
 async function aWav(blob: Blob): Promise<Blob> {
@@ -86,6 +87,7 @@ export function Simulador({ ia }: { ia: string | null }) {
   const [enviando, setEnviando] = useState(false);
   const [grabando, setGrabando] = useState(false);
   const [vista, setVista] = useState(0);
+  const [listaAbierta, setListaAbierta] = useState<number | null>(null);
   const grabador = useRef<MediaRecorder | null>(null);
   const fin = useRef<HTMLDivElement>(null);
   const inputFoto = useRef<HTMLInputElement>(null);
@@ -95,13 +97,21 @@ export function Simulador({ ia }: { ia: string | null }) {
     fin.current?.scrollIntoView({ behavior: "smooth" });
   }, [chat]);
 
-  async function enviar(datos: { texto?: string; foto?: File | null; audio?: Blob; audioNombre?: string }) {
+  async function enviar(datos: {
+    texto?: string;
+    /** Lo que se ve en el chat cuando se toca un botón (el bot recibe `texto`). */
+    mostrar?: string;
+    foto?: File | null;
+    audio?: Blob;
+    audioNombre?: string;
+  }) {
     if (!datos.texto && !datos.foto && !datos.audio) return;
+    setListaAbierta(null);
     setChat((c) => [
       ...c,
       {
         de: "yo",
-        texto: datos.texto,
+        texto: datos.mostrar ?? datos.texto,
         foto: datos.foto ? URL.createObjectURL(datos.foto) : undefined,
         audio: datos.audio ? URL.createObjectURL(datos.audio) : undefined,
       },
@@ -118,8 +128,12 @@ export function Simulador({ ia }: { ia: string | null }) {
     if (datos.audio) form.set("audio", datos.audio, datos.audioNombre ?? "audio.wav");
     try {
       const res = await fetch("/api/simulador", { method: "POST", body: form });
-      const { respuestas } = (await res.json()) as { respuestas: string[] };
-      setChat((c) => [...c, ...respuestas.map((t) => ({ de: "bot" as const, texto: t }))]);
+      const { respuestas, botones, lista } = (await res.json()) as {
+        respuestas: string[];
+        botones?: Opcion[];
+        lista?: { boton: string; opciones: Opcion[] };
+      };
+      setChat((c) => [...c, ...respuestas.map((t) => ({ de: "bot" as const, texto: t, botones, lista }))]);
     } catch {
       setChat((c) => [...c, { de: "bot", texto: "⚠️ No se pudo conectar con el servidor." }]);
     } finally {
@@ -176,23 +190,66 @@ export function Simulador({ ia }: { ia: string | null }) {
         <div className="flex-1 space-y-2 overflow-y-auto p-3">
           {chat.length === 0 && (
             <p className="rounded-xl bg-[#fff8c5] p-3 text-sm">
-              Probá: mandá una foto con «Jarrón azul 15 mil», grabá un audio, o escribí «vendí la 1», «la 1 sale 12 mil»,
-              «lista», «me equivoqué».
+              Probá: escribí «hola» para ver el menú, mandá una foto con «Jarrón azul 15 mil», grabá un audio, o escribí
+              «vendí la 1 y la 2», «la 1 sale 12 mil», «mis ventas», «me equivoqué».
             </p>
           )}
           {chat.map((b, i) => (
-            <div
-              key={i}
-              className={`max-w-[85%] rounded-xl px-3 py-2 whitespace-pre-wrap shadow-sm ${
-                b.de === "yo" ? "ml-auto bg-[#d9fdd3]" : "bg-white"
-              }`}
-            >
-              {b.de === "yo" && b.foto && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={b.foto} alt="Foto enviada" className="mb-1 max-h-56 rounded-lg" />
+            <div key={i} className={`max-w-[85%] ${b.de === "yo" ? "ml-auto" : ""}`}>
+              <div
+                className={`rounded-xl px-3 py-2 whitespace-pre-wrap shadow-sm ${
+                  b.de === "yo" ? "bg-[#d9fdd3]" : "bg-white"
+                }`}
+              >
+                {b.de === "yo" && b.foto && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={b.foto} alt="Foto enviada" className="mb-1 max-h-56 rounded-lg" />
+                )}
+                {b.de === "yo" && b.audio && <audio controls src={b.audio} className="mb-1 h-10 w-56" />}
+                {b.texto && <FormatoWhatsApp texto={b.texto} />}
+                {b.de === "bot" && b.lista && (
+                  <button
+                    type="button"
+                    onClick={() => setListaAbierta(listaAbierta === i ? null : i)}
+                    disabled={enviando}
+                    className="mt-2 w-full border-t border-black/10 pt-2 font-bold text-[#027eb5]"
+                  >
+                    ☰ {b.lista.boton}
+                  </button>
+                )}
+              </div>
+              {b.de === "bot" && b.botones && (
+                <div className="mt-1 grid gap-1">
+                  {b.botones.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      disabled={enviando}
+                      onClick={() => enviar({ texto: o.id, mostrar: o.titulo })}
+                      className="rounded-xl bg-white px-3 py-2 font-bold text-[#027eb5] shadow-sm"
+                    >
+                      {o.titulo}
+                    </button>
+                  ))}
+                </div>
               )}
-              {b.de === "yo" && b.audio && <audio controls src={b.audio} className="mb-1 h-10 w-56" />}
-              {b.texto && <FormatoWhatsApp texto={b.texto} />}
+              {b.de === "bot" && b.lista && listaAbierta === i && (
+                <ul className="mt-1 divide-y divide-black/10 rounded-xl bg-white shadow-sm">
+                  {b.lista.opciones.map((o) => (
+                    <li key={o.id}>
+                      <button
+                        type="button"
+                        disabled={enviando}
+                        onClick={() => enviar({ texto: o.id, mostrar: o.titulo })}
+                        className="w-full px-3 py-2 text-left"
+                      >
+                        <span className="block font-bold">{o.titulo}</span>
+                        {o.descripcion && <span className="block text-sm text-tinta-suave">{o.descripcion}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ))}
           {enviando && <p className="w-fit rounded-xl bg-white px-3 py-2 text-tinta-suave shadow-sm">escribiendo…</p>}

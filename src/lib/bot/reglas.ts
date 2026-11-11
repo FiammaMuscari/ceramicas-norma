@@ -39,6 +39,24 @@ export function leerNumeroPieza(t: string): number | null {
   return null;
 }
 
+/**
+ * Varios números de pieza: "sacá la 2, la 4 y la 5", "vendí las 3 y 7".
+ * No cuenta los precios ("vendí la 3 en 18 mil", "a 15000").
+ */
+export function leerNumerosPieza(t: string): number[] {
+  const inicio = t.search(/(?:\blas?|\blos?|\bel|piezas?|numeros?|nros?|n°|#|\bn)\s*\d/);
+  if (inicio < 0) return [];
+  const numeros: number[] = [];
+  for (const x of t
+    .slice(inicio)
+    .matchAll(/(\$\s*|\b(?:en|a|por|sale|cuesta|vale)\s+)?\b(\d{1,4})\b(?!\s*(?:mil|lucas|k\b|pesos|\.\d{3}))/g)) {
+    const n = Number(x[2]);
+    if (x[1] || n < 1 || n > 999) continue;
+    if (!numeros.includes(n)) numeros.push(n);
+  }
+  return numeros;
+}
+
 export function interpretarConReglas(texto: string): Intencion | null {
   const t = normalizar(texto);
   if (!t) return null;
@@ -49,13 +67,26 @@ export function interpretarConReglas(texto: string): Intencion | null {
     return intencion("deshacer");
   if (/^(lista|listar|inventario|mis piezas|ver piezas)$/.test(t) || /que (tengo|hay) (publicad|en la pagina)/.test(t) || t === "que tengo")
     return intencion("listar");
-  if (/^(ayuda|hola|holi|buenas|buen dia|buenos dias|buenas tardes|buenas noches|menu|como se usa|como hago)( norma)?$/.test(t))
+  if (/^(ayuda|hola|holi|buenas|buen dia|buenos dias|buenas tardes|buenas noches|menu|opciones|como se usa|como hago)( norma)?$/.test(t))
     return intencion("ayuda");
-  // "Quiero agregar una pieza", "subir una nueva", "cargar otra"
-  if (/\b(agregar|agrego|subir|subo|cargar|cargo|publicar|nueva|otra)\b.*\b(pieza|cosa|producto|una|otra)\b/.test(t) && !/\d/.test(t))
+  if (
+    /^(ventas|mis ventas|resumen|cuentas|mis cuentas)$/.test(t) ||
+    /(cuanto|que) (vendi|gane|llevo vendido)/.test(t) ||
+    /\bventas del mes\b/.test(t)
+  )
+    return intencion("ventas");
+  if (/\b(saca|saque|sacar|sacame|borra|borrar|quita|quitar|elimina|eliminar)\b.*\blas vendidas\b/.test(t))
+    return intencion("sacar_vendidas");
+  // "Quiero agregar una pieza", "subir varias", "cargar otra"
+  if (
+    /\b(agregar|agrego|subir|subo|cargar|cargo|publicar|nueva|nuevas|otra)\b.*\b(piezas?|cosas?|productos?|una|otra|varias|nuevas?)\b/.test(t) &&
+    !/\d/.test(t)
+  )
     return intencion("agregar");
 
   const pieza = leerNumeroPieza(t);
+  const varias = leerNumerosPieza(t);
+  const piezas = varias.length > 1 ? varias : null;
 
   // Correcciones sin número: se aplican a la última pieza (o a la que se está cargando).
   const mNombre = texto.trim().match(/^(?:no[,\s]+)?(?:se llama|el nombre es|ponele de nombre|ponele)\s+(?!\d)(.+)$/i);
@@ -71,10 +102,15 @@ export function interpretarConReglas(texto: string): Intencion | null {
   }
 
   if (/(volvio|esta disponible|disponible de nuevo|no se vendio|otra vez a la venta|la tengo de nuevo)/.test(t))
-    return intencion("disponible", { pieza });
-  if (/(vendi|vendida|vendido|se vendio|ya no esta)/.test(t)) return intencion("vender", { pieza });
+    return intencion("disponible", { pieza, piezas });
+  if (/(vendi|vendida|vendido|se vendio|ya no esta)/.test(t)) {
+    // "vendí la 3 en 18 mil": se vendió a otro precio.
+    const mVenta = t.match(/\b(?:en|a|por)\s+(.+)$/);
+    const pv = mVenta && !piezas ? leerPrecio(mVenta[1]) : null;
+    return intencion("vender", { pieza, piezas, precio: pv?.precio ?? null });
+  }
   if (/\b(saca|saque|sacar|sacala|borra|borrar|borrala|quita|quitar|elimina|eliminar)\b/.test(t))
-    return intencion("sacar", { pieza });
+    return intencion("sacar", { pieza, piezas });
 
   const mPrecio = t.match(/\b(sale|cuesta|vale|precio|ponele|pone)\b(.*)$/);
   if (mPrecio) {

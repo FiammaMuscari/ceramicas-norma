@@ -21,15 +21,16 @@ npm run dev
 | Inventario (JSON + fotos WebP enderezadas, historial para deshacer) | `src/lib/inventario.ts` |
 | Motor del bot: estado de cada conversación, qué falta, confirmaciones | `src/lib/bot/motor.ts` |
 | Reglas sin IA ("vendí la 3", "sí", "lista", precios en criollo) | `src/lib/bot/reglas.ts`, `src/lib/precio.ts` |
-| IA: Gemini (audio + foto + texto) con respaldo en Groq (Whisper + Llama) | `src/lib/bot/ia.ts` |
+| IA: Gemini (audio + foto + texto) con respaldo en Groq (Whisper + gpt-oss) | `src/lib/bot/ia.ts` |
 | Webhook de WhatsApp Cloud API (Meta) | `src/app/api/whatsapp/route.ts` |
-| Webhook de WhatsApp por Twilio (Sandbox, sin Facebook) | `src/app/api/twilio/route.ts` |
+| Página de cada pieza (con vista previa de la foto al compartirla) | `src/app/pieza/[numero]/page.tsx` |
 
-### Conectar WhatsApp con Twilio
+### Qué puede hacer Norma por WhatsApp
 
-1. Cargar `TWILIO_ACCOUNT_SID` y `TWILIO_AUTH_TOKEN` en `.env.local`, y `SITIO_URL` con la dirección pública (la firma de Twilio se valida contra esa URL).
-2. En Twilio: *Messaging → Try it out → Send a WhatsApp message* → en *Sandbox settings*, "When a message comes in" = `{SITIO_URL}/api/twilio` (POST).
-3. Desde el celular, mandar el código «join …» al número del Sandbox. Para que el bot te trate como Norma, ese celular tiene que estar en `ADMIN_NUMEROS`.
+- **Menú** («hola» o «menú»): lista para tocar con agregar, vendí, cambiar, sacar, mis ventas, ver piezas y me equivoqué.
+- **Agregar varias**: manda todas las fotos juntas; el bot las pone en fila y pide nombre y precio de a una.
+- **Vender / sacar varias**: «vendí la 2, la 4 y la 5», «sacá las vendidas». Siempre pide confirmación con botones.
+- **Mis ventas**: total del mes, del mes pasado y desde el principio, la venta más grande y las últimas. Las ventas quedan anotadas aunque se saque la pieza.
 
 Sin claves de IA el bot igual funciona con texto y fotos (por reglas); los audios necesitan `GEMINI_API_KEY` o `GROQ_API_KEY`.
 
@@ -41,4 +42,4 @@ Modelos (elegidos midiendo con audios en español):
 
 Si un audio se entiende con dudas (o el precio no es redondo, como $ 6.850), el bot pregunta antes de publicar.
 
-Los datos se guardan en `data/` (en `.gitignore`). Para producción hace falta un disco persistente o pasar el inventario a una base de datos.
+Los datos se guardan en Supabase cuando están `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`; si no, en `data/` (en `.gitignore`).

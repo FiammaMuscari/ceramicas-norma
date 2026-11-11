@@ -1,20 +1,23 @@
 import "server-only";
+import { randomUUID } from "crypto";
 import { almacen } from "../almacen";
 import { config, esAdministrador } from "../config";
 import {
   agregarPieza,
   buscarPieza,
+  cambiarVarias,
   deshacer,
   guardarFoto,
   listarPiezas,
+  listarVentas,
   modificarPieza,
-  sacarPieza,
+  type CambioVarias,
   type Pieza,
 } from "../inventario";
-import { formatoPrecio } from "../precio";
+import { formatoPrecio, leerPrecio } from "../precio";
 import { iaDisponible, interpretarConIA } from "./ia";
-import { interpretarConReglas, leerTituloYPrecio, normalizar } from "./reglas";
-import type { Borrador, Conversacion, Intencion, MensajeEntrante } from "./tipos";
+import { interpretarConReglas, leerNumeroPieza, leerTituloYPrecio, normalizar } from "./reglas";
+import type { Boton, Borrador, Conversacion, Intencion, MensajeEntrante, Respuesta } from "./tipos";
 
 // ---------- Estado de cada conversación ----------
 
@@ -39,45 +42,83 @@ async function guardarConversacion(numero: string, c: ConversacionGuardada) {
   });
 }
 
-// Un mensaje a la vez: si Norma manda foto y audio seguidos, se procesan en orden.
+/**
+ * Un mensaje a la vez por número. Cuando Norma manda 4 fotos juntas, WhatsApp las entrega
+ * casi al mismo tiempo y pueden llegar a servidores distintos: este turno compartido
+ * (guardado en el almacén) hace que se procesen de a una, sin pisarse.
+ */
+async function conTurno<R>(numero: string, fn: () => Promise<R>): Promise<R> {
+  type Turno = { dueno?: string; hasta?: number };
+  const yo = randomUUID();
+  const clave = `turno-${numero}`;
+  const limite = Date.now() + 60_000;
+  for (;;) {
+    const tengo = await almacen().actualizar<Turno, boolean>(clave, {}, (d) => {
+      if (d.dueno && d.dueno !== yo && (d.hasta ?? 0) > Date.now()) return false;
+      d.dueno = yo;
+      d.hasta = Date.now() + 45_000;
+      return true;
+    });
+    if (tengo || Date.now() > limite) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  try {
+    return await fn();
+  } finally {
+    await almacen()
+      .actualizar<Turno, void>(clave, {}, (d) => {
+        if (d.dueno === yo) {
+          delete d.dueno;
+          delete d.hasta;
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+// Además, dentro del mismo servidor, en orden de llegada.
 let cola: Promise<unknown> = Promise.resolve();
 
-export function procesarMensaje(m: MensajeEntrante): Promise<string[]> {
+export function procesarMensaje(m: MensajeEntrante): Promise<Respuesta> {
   const r = cola.then(() => procesar(m));
   cola = r.catch(() => {});
   return r;
 }
 
-async function procesar(m: MensajeEntrante): Promise<string[]> {
-  if (!esAdministrador(m.de)) return [mensajeParaClientes()];
+async function procesar(m: MensajeEntrante): Promise<Respuesta> {
+  if (!esAdministrador(m.de)) return { texto: mensajeParaClientes() };
 
   const clave = m.de.replace(/\D/g, "").slice(-10);
-  const conv = await leerConversacion(clave);
-  if (Date.now() - new Date(conv.actualizado).getTime() > VENCE_BORRADOR_MS) {
-    delete conv.borrador;
-    delete conv.pendiente;
-    delete conv.pendienteFoto;
-  }
+  return conTurno(clave, async () => {
+    const conv = await leerConversacion(clave);
+    if (Date.now() - new Date(conv.actualizado).getTime() > VENCE_BORRADOR_MS) {
+      delete conv.borrador;
+      delete conv.pendiente;
+      delete conv.pendienteFoto;
+      delete conv.fotosEnEspera;
+      delete conv.esperando;
+    }
 
-  let respuestas: string[];
-  try {
-    respuestas = await responder(m, conv);
-  } catch (e) {
-    console.error("[bot] error:", e);
-    respuestas = ["Uy, algo falló de mi lado 😕 ¿Me lo mandás de nuevo en un ratito?"];
-  }
-  conv.actualizado = new Date().toISOString();
-  await guardarConversacion(clave, conv);
-  // Un solo mensaje por respuesta: es más fácil de leer y gasta la mitad de la cuota de WhatsApp.
-  return [respuestas.join("\n\n")];
+    let r: Respuesta;
+    try {
+      r = await responder(m, conv);
+    } catch (e) {
+      console.error("[bot] error:", e);
+      r = { texto: "Uy, algo falló de mi lado 😕 ¿Me lo mandás de nuevo en un ratito?" };
+    }
+    conv.actualizado = new Date().toISOString();
+    await guardarConversacion(clave, conv);
+    return r;
+  });
 }
 
-// ---------- Lógica ----------
+// ---------- Ayudas ----------
 
 function intencionVacia(accion: Intencion["accion"], extra: Partial<Intencion> = {}): Intencion {
   return {
     accion,
     pieza: null,
+    piezas: null,
     titulo: null,
     precio: null,
     transcripcion: null,
@@ -87,9 +128,25 @@ function intencionVacia(accion: Intencion["accion"], extra: Partial<Intencion> =
   };
 }
 
-async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promise<string[]> {
+/** Pone textos antes de una respuesta (ej. «🎤 Escuché: …»), manteniendo sus botones. */
+function antes(textos: string[], r: Respuesta): Respuesta {
+  return textos.length ? { ...r, texto: [...textos, r.texto].join("\n\n") } : r;
+}
+
+const B = {
+  si: { id: "sí", titulo: "✅ Sí" },
+  no: { id: "no", titulo: "❌ No" },
+  menu: { id: "menu", titulo: "📋 Menú" },
+  otra: { id: "menu:agregar", titulo: "➕ Cargar otra" },
+  ventas: { id: "ventas", titulo: "📊 Mis ventas" },
+  equivoque: { id: "me equivoqué", titulo: "↩️ Me equivoqué" },
+} satisfies Record<string, Boton>;
+
+// ---------- Lógica ----------
+
+async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promise<Respuesta> {
   const texto = m.texto?.trim() || undefined;
-  const salida: string[] = [];
+  const avisos: string[] = [];
 
   // 1. Guardar la foto (enderezada y optimizada) antes que nada.
   let fotoId: string | undefined;
@@ -97,23 +154,55 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
     try {
       fotoId = await guardarFoto(m.foto.buffer);
     } catch {
-      return ["No pude abrir esa foto 😕 ¿Me la mandás de nuevo?"];
+      return { texto: "No pude abrir esa foto 😕 ¿Me la mandás de nuevo?" };
     }
   }
 
-  // 2. Lo simple se resuelve con reglas, sin gastar IA.
+  // 2. Botones y opciones del menú.
+  if (texto?.startsWith("menu:") && !fotoId) return opcionDeMenu(texto.slice(5), conv);
+
+  // 3. Varias fotos seguidas: mientras se carga una pieza, las demás esperan su turno.
+  //    (Salvo que diga que es para una pieza que ya está: "foto nueva de la 3").
+  if (fotoId && conv.borrador?.foto && !conv.esperando && leerNumeroPieza(normalizar(texto ?? "")) === null) {
+    (conv.fotosEnEspera ??= []).push({ foto: fotoId, texto });
+    const n = conv.fotosEnEspera.length;
+    const actual = await agregar(intencionVacia("agregar"), conv, undefined, false);
+    return antes(
+      [
+        `📷 ¡Recibí otra foto! La guardo para después (${n === 1 ? "hay 1 esperando" : `hay ${n} esperando`}).`,
+        "Vamos de a una. Sigamos con la primera:",
+      ],
+      actual,
+    );
+  }
+
+  // 4. Lo simple se resuelve con reglas, sin gastar IA.
   const usarIA = !m.sinIA && iaDisponible();
   let int: Intencion | null = null;
   if (texto && !m.audio && !m.foto) {
     int = interpretarConReglas(texto);
+    // El bot preguntó un dato de una pieza desde el menú ("¿cuál es el precio nuevo de la 3?").
+    if (!int || int.accion === "cambiar_precio" || int.accion === "cambiar_titulo") {
+      const e = conv.esperando;
+      if (e?.accion === "cambiar_precio") {
+        const p = int?.precio ?? leerPrecio(texto)?.precio;
+        if (p) int = intencionVacia("cambiar_precio", { pieza: e.pieza, precio: p });
+      } else if (e?.accion === "cambiar_titulo") {
+        const titulo = int?.titulo ?? leerTituloYPrecio(texto).titulo;
+        if (titulo && !/\d/.test(texto)) int = intencionVacia("cambiar_titulo", { pieza: e.pieza, titulo });
+      }
+    }
     // Pieza completa sin publicar = está revisándola (antes o después de decir "no").
     const confirmando =
       conv.pendiente?.accion === "agregar" || (!!conv.borrador && queFalta(conv.borrador) === null);
     if (!int && conv.borrador && (!conv.pendiente || confirmando))
       int = respuestaAlBorrador(texto, conv.borrador, confirmando, usarIA);
   }
+  if (fotoId && conv.esperando?.accion === "cambiar_foto") {
+    int = intencionVacia("cambiar_foto", { pieza: conv.esperando.pieza });
+  }
 
-  // 3. Lo demás lo interpreta la IA.
+  // 5. Lo demás lo interpreta la IA.
   let iaFallo = false;
   if (!int && usarIA) {
     const piezas = await listarPiezas();
@@ -121,20 +210,20 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
     if (!int) iaFallo = true;
   }
 
-  // 4. Respaldo si no hay IA.
+  // 6. Respaldo si no hay IA.
   if (!int) {
     if (m.foto) {
       const { titulo, precio } = texto ? leerTituloYPrecio(texto) : { titulo: null, precio: null };
       int = intencionVacia("agregar", { titulo, precio });
     } else if (m.audio) {
-      return ["🎤 No pude entender el audio 😕 ¿Me lo repetís?\n\nSi podés, hablá cerca del celular, o escribilo."];
+      return {
+        texto: "🎤 No pude entender el audio 😕 ¿Me lo repetís?\n\nSi podés, hablá cerca del celular, o escribilo.",
+      };
     } else {
       int = intencionVacia("no_entendi");
     }
   }
-  if (m.audio && iaFallo && m.foto) {
-    salida.push("🎤 No pude escuchar el audio, pero guardé la foto.");
-  }
+  if (m.audio && iaFallo && m.foto) avisos.push("🎤 No pude escuchar el audio, pero guardé la foto.");
 
   // Solo los audios tienen transcripción (la IA a veces repite el texto escrito).
   if (!m.audio) int.transcripcion = null;
@@ -147,7 +236,7 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   if (fotoId && int.accion !== "cambiar_foto") int.accion = "agregar";
   // Mientras carga una pieza nueva, lo que dice (nombre, precio, "es la número 3") es para ESA pieza.
   // Solo se toca una pieza existente si lo dice claro: "cambiá la 2", "la 2 ahora sale…".
-  if (conv.borrador && (int.accion === "cambiar_precio" || int.accion === "cambiar_titulo")) {
+  if (conv.borrador && (int.accion === "cambiar_precio" || int.accion === "cambiar_titulo") && !conv.esperando) {
     const dicho = normalizar(`${texto ?? ""} ${int.transcripcion ?? ""}`);
     const existe = int.pieza !== null && (await buscarPieza(int.pieza)) !== undefined;
     const pideCambiarOtra = existe && /\b(cambi\w*|ahora|modific\w*)\b/.test(dicho);
@@ -158,16 +247,17 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   }
   console.log("[bot] entendí:", JSON.stringify({ ...int, transcripcion: int.transcripcion?.slice(0, 120) }));
 
-  if (int.transcripcion) salida.push(`🎤 Escuché: «${int.transcripcion}»`);
+  if (int.transcripcion) avisos.push(`🎤 Escuché: «${int.transcripcion}»`);
 
   // Si había una pregunta de sí/no y contesta otra cosa, la pregunta queda sin efecto.
   if (conv.pendiente && int.accion !== "si" && int.accion !== "no") {
     delete conv.pendiente;
     delete conv.pendienteFoto;
   }
+  // Lo que el menú esperaba ya llegó (o cambió de tema).
+  if (int.accion !== "si" && int.accion !== "no") delete conv.esperando;
 
-  salida.push(...(await ejecutar(int, conv, fotoId, false)));
-  return salida;
+  return antes(avisos, await ejecutar(int, conv, fotoId, false));
 }
 
 /** Siempre en el mismo orden, una cosa por vez: 1) foto, 2) nombre, 3) precio. */
@@ -204,7 +294,7 @@ async function ejecutar(
   conv: ConversacionGuardada,
   fotoId: string | undefined,
   confirmado: boolean,
-): Promise<string[]> {
+): Promise<Respuesta> {
   switch (int.accion) {
     case "si": {
       if (conv.pendiente) {
@@ -218,32 +308,40 @@ async function ejecutar(
       if (conv.borrador?.foto && !conv.borrador.titulo && conv.borrador.tituloSugerido) {
         return agregar(intencionVacia("agregar", { titulo: conv.borrador.tituloSugerido }), conv, undefined, false);
       }
-      return ["👍 Cuando quieras cargar una pieza nueva, mandame una foto 📷"];
+      return { texto: "👍 ¿Qué querés hacer?", botones: [B.otra, B.menu] };
     }
 
     case "no": {
       if (conv.pendiente?.accion === "agregar" && conv.borrador) {
         // No se borra lo que ya cargó: solo corrige lo que está mal.
         delete conv.pendiente;
-        return [
-          "Bueno, no la publiqué. ¿Qué cambio?\n\nDecime el nombre o el precio correcto (escrito o en audio), o mandame otra foto.\nSi querés empezar de nuevo, decime «me equivoqué».",
-        ];
+        return {
+          texto:
+            "Bueno, no la publiqué. ¿Qué cambio?\n\nTocá lo que está mal, o decime el dato correcto (escrito o en audio).\nSi querés empezar de nuevo, decime «me equivoqué».",
+          botones: [
+            { id: "menu:corregir:titulo", titulo: "🏷️ El nombre" },
+            { id: "menu:corregir:precio", titulo: "💲 El precio" },
+            { id: "menu:corregir:foto", titulo: "📷 La foto" },
+          ],
+        };
       }
       if (conv.pendiente) {
         delete conv.pendiente;
         delete conv.pendienteFoto;
-        return ["Bueno, no cambié nada. Decímelo de nuevo, por favor."];
+        return { texto: "Bueno, no cambié nada.", botones: [B.menu] };
       }
+      delete conv.esperando;
       if (conv.borrador?.foto && !conv.borrador.titulo) {
         delete conv.borrador.tituloSugerido;
-        return ["Bueno. ¿Cómo se llama la pieza?\nEscribilo o decilo en un audio."];
+        return { texto: "Bueno. ¿Cómo se llama la pieza?\nEscribilo o decilo en un audio." };
       }
       if (conv.ultimaPieza) {
-        return [
-          `¿Qué quedó mal en la pieza N° ${conv.ultimaPieza}?\n\nDecime por ejemplo «el precio es 8 mil», «se llama Plato hondo», o «me equivoqué» para borrarla.`,
-        ];
+        return {
+          texto: `¿Qué quedó mal en la pieza N° ${conv.ultimaPieza}?\n\nTocá lo que querés cambiar, o decime «me equivoqué» para deshacer lo último.`,
+          botones: botonesCambiar(conv.ultimaPieza),
+        };
       }
-      return ["👍"];
+      return { texto: "👍", botones: [B.menu] };
     }
 
     case "agregar":
@@ -252,32 +350,188 @@ async function ejecutar(
     case "vender":
     case "disponible":
     case "sacar":
+      return cambiarVariasPiezas(int, conv, confirmado);
+
+    case "sacar_vendidas": {
+      const vendidas = (await listarPiezas()).filter((p) => p.estado === "vendida").map((p) => p.numero);
+      if (!vendidas.length) return { texto: "No tenés piezas vendidas en la página 👍", botones: [B.menu] };
+      return cambiarVariasPiezas(intencionVacia("sacar", { piezas: vendidas }), conv, confirmado);
+    }
+
     case "cambiar_precio":
     case "cambiar_titulo":
     case "cambiar_foto":
       return modificar(int, conv, fotoId, confirmado);
 
     case "listar":
-      return [await textoLista()];
+      return textoLista();
+
+    case "ventas":
+      return { texto: await textoVentas(), botones: [B.menu] };
 
     case "deshacer": {
       if (conv.borrador) {
         delete conv.borrador;
-        return ["Listo, borré la pieza que estábamos cargando. Podés empezar de nuevo cuando quieras."];
+        delete conv.pendiente;
+        const siguiente = await siguienteFoto(conv);
+        if (siguiente) return antes(["Listo, descarté esa pieza. Sigamos con la próxima foto:"], siguiente);
+        return {
+          texto: "Listo, borré la pieza que estábamos cargando. Podés empezar de nuevo cuando quieras.",
+          botones: [B.otra, B.menu],
+        };
       }
       const hecho = await deshacer();
-      if (!hecho) return ["No hay nada para deshacer."];
-      return [`↩️ Listo, deshice lo último (${hecho}). La página ya quedó como antes.`];
+      if (!hecho) return { texto: "No hay nada para deshacer.", botones: [B.menu] };
+      return { texto: `↩️ Listo, deshice lo último (${hecho}). La página ya quedó como antes.`, botones: [B.menu] };
     }
 
     case "ayuda":
-      return [textoAyuda()];
+      return menu();
 
     default:
-      return [
-        "No te entendí bien 🙏 ¿Me lo repetís?\n\nPodés mandarlo escrito o en audio, despacito.\nSi querés ver ejemplos, mandame «ayuda».",
-      ];
+      return {
+        texto:
+          "No te entendí bien 🙏 ¿Me lo repetís?\n\nPodés mandarlo escrito o en audio, despacito.\nO tocá *Menú* para ver qué puedo hacer.",
+        botones: [B.menu],
+      };
   }
+}
+
+// ---------- Menú ----------
+
+function menu(): Respuesta {
+  return {
+    texto: [
+      "¡Hola Norma! 👋 ¿Qué querés hacer?",
+      "",
+      "Tocá *Ver opciones* y elegí.",
+      "",
+      "También podés mandarme directamente una foto 📷, un audio 🎤 o escribirme, como a una persona.",
+    ].join("\n"),
+    lista: {
+      boton: "Ver opciones",
+      opciones: [
+        { id: "menu:agregar", titulo: "➕ Agregar piezas", descripcion: "Mandás fotos y te pregunto nombre y precio" },
+        { id: "menu:vender", titulo: "💰 Vendí una pieza", descripcion: "La marco como vendida en la página" },
+        { id: "menu:cambiar", titulo: "✏️ Cambiar una pieza", descripcion: "El nombre, el precio o la foto" },
+        { id: "menu:sacar", titulo: "🗑️ Sacar piezas", descripcion: "Las borro de la página" },
+        { id: "ventas", titulo: "📊 Mis ventas", descripcion: "Cuánto vendiste este mes y antes" },
+        { id: "lista", titulo: "📋 Ver mis piezas", descripcion: "Todo lo que está en la página" },
+        { id: "me equivoqué", titulo: "↩️ Me equivoqué", descripcion: "Deshace lo último que hice" },
+      ],
+    },
+  };
+}
+
+function botonesCambiar(n: number): Boton[] {
+  return [
+    { id: `menu:dato:titulo:${n}`, titulo: "🏷️ El nombre" },
+    { id: `menu:dato:precio:${n}`, titulo: "💲 El precio" },
+    { id: `menu:dato:foto:${n}`, titulo: "📷 La foto" },
+  ];
+}
+
+async function opcionDeMenu(opcion: string, conv: ConversacionGuardada): Promise<Respuesta> {
+  const [que, a, b] = opcion.split(":");
+  delete conv.pendiente;
+  delete conv.pendienteFoto;
+  delete conv.esperando;
+
+  if (que === "agregar") return agregar(intencionVacia("agregar"), conv, undefined, false);
+
+  if (que === "vender" || que === "sacar" || que === "cambiar") {
+    if (que === "cambiar" && a) {
+      const pieza = await buscarPieza(Number(a));
+      if (!pieza) return { texto: `No encontré la pieza N° ${a} 🤔`, botones: [B.menu] };
+      return { texto: `¿Qué querés cambiar de la ${nombrePieza(pieza)}?`, botones: botonesCambiar(pieza.numero) };
+    }
+    return elegirPieza(que);
+  }
+
+  // Corregir un dato de la pieza que se está cargando: se borra ese dato y el bot lo vuelve a pedir.
+  if (que === "corregir" && conv.borrador) {
+    if (a === "titulo") {
+      delete conv.borrador.titulo;
+      delete conv.borrador.tituloSugerido;
+    }
+    if (a === "precio") delete conv.borrador.precio;
+    if (a === "foto") delete conv.borrador.foto;
+    return agregar(intencionVacia("agregar"), conv, undefined, false);
+  }
+
+  if (que === "dato") {
+    const pieza = await buscarPieza(Number(b));
+    if (!pieza) return { texto: `No encontré la pieza N° ${b} 🤔`, botones: [B.menu] };
+    if (a === "precio") {
+      conv.esperando = { accion: "cambiar_precio", pieza: pieza.numero };
+      return {
+        texto: `Ahora sale *${formatoPrecio(pieza.precio)}*.\n\n¿Cuál es el precio nuevo de la ${nombrePieza(pieza)}?\nPor ejemplo: «12 mil»`,
+      };
+    }
+    if (a === "titulo") {
+      conv.esperando = { accion: "cambiar_titulo", pieza: pieza.numero };
+      return { texto: `¿Cómo se va a llamar la pieza N° ${pieza.numero}?\nAhora se llama *${pieza.titulo}*.` };
+    }
+    conv.esperando = { accion: "cambiar_foto", pieza: pieza.numero };
+    return { texto: `Mandame la foto nueva de la ${nombrePieza(pieza)} 📷` };
+  }
+
+  return menu();
+}
+
+const PREGUNTA_ELEGIR: Record<"vender" | "sacar" | "cambiar", { texto: string; id: (n: number) => string }> = {
+  vender: {
+    texto: "¿Cuál vendiste? 💰\n\nTocá *Elegir pieza*.\nSi vendiste varias, escribime los números: «vendí la 2, la 4 y la 5».",
+    id: (n) => `vendí la ${n}`,
+  },
+  sacar: {
+    texto:
+      "¿Cuál querés sacar de la página? 🗑️\n\nTocá *Elegir pieza*.\nPara sacar varias, escribime los números: «sacá la 2, la 4 y la 5», o «sacá las vendidas».",
+    id: (n) => `sacá la ${n}`,
+  },
+  cambiar: {
+    texto: "¿Qué pieza querés cambiar? ✏️\n\nTocá *Elegir pieza*.",
+    id: (n) => `menu:cambiar:${n}`,
+  },
+};
+
+async function elegirPieza(que: "vender" | "sacar" | "cambiar"): Promise<Respuesta> {
+  const todas = await listarPiezas();
+  const piezas = (que === "vender" ? todas.filter((p) => p.estado === "disponible") : todas).sort(
+    (a, b) => b.numero - a.numero,
+  );
+  if (!piezas.length) {
+    return {
+      texto: que === "vender" ? "No hay piezas a la venta en la página." : "Todavía no hay piezas en la página.",
+      botones: [B.otra, B.menu],
+    };
+  }
+  const p = PREGUNTA_ELEGIR[que];
+  // WhatsApp muestra hasta 10 opciones: las más nuevas. Las demás, por número.
+  const extra = piezas.length > 10 ? "\n\nEn la lista están las 10 más nuevas. Si no la ves, escribime el número." : "";
+  return {
+    texto: p.texto + extra,
+    lista: {
+      boton: "Elegir pieza",
+      opciones: piezas.slice(0, 10).map((x) => ({
+        id: p.id(x.numero),
+        titulo: `N° ${x.numero} · ${x.titulo}`,
+        descripcion: `${formatoPrecio(x.precio)}${x.estado === "vendida" ? " · vendida" : ""}`,
+      })),
+    },
+  };
+}
+
+// ---------- Agregar ----------
+
+/** Arranca la próxima foto que estaba esperando, si hay. */
+async function siguienteFoto(conv: ConversacionGuardada): Promise<Respuesta | null> {
+  const proxima = conv.fotosEnEspera?.shift();
+  if (!conv.fotosEnEspera?.length) delete conv.fotosEnEspera;
+  if (!proxima) return null;
+  const { titulo, precio } = proxima.texto ? leerTituloYPrecio(proxima.texto) : { titulo: null, precio: null };
+  conv.borrador = { foto: proxima.foto };
+  return agregar(intencionVacia("agregar", { titulo, precio }), conv, undefined, false);
 }
 
 async function agregar(
@@ -285,14 +539,7 @@ async function agregar(
   conv: ConversacionGuardada,
   fotoId: string | undefined,
   confirmado: boolean,
-): Promise<string[]> {
-  const avisos: string[] = [];
-
-  // Llega otra foto con una pieza a medias: arrancamos una pieza nueva para no mezclar.
-  if (fotoId && conv.borrador?.foto) {
-    avisos.push("La pieza anterior quedó sin terminar, así que la dejé de lado y arranco con esta foto.");
-    conv.borrador = {};
-  }
+): Promise<Respuesta> {
   const b = (conv.borrador ??= {});
   // La duda se marca cuando algo se entendió mal y se limpia solo cuando Norma vuelve a decir el precio.
   if (int.seguridad === "baja") b.dudoso = true;
@@ -313,51 +560,147 @@ async function agregar(
     .join("\n");
   const yaTengo = anotado ? `Ya tengo:\n${anotado}\n\n` : "";
   const duda = b.dudoso ? "⚠️ Revisá que esté bien lo que anoté.\n\n" : "";
+  const enEspera = conv.fotosEnEspera?.length ?? 0;
+  const espera = enEspera ? `\n\n_(Después siguen ${enEspera === 1 ? "1 foto más" : `${enEspera} fotos más`})_` : "";
 
   if (falta === "foto") {
-    return [...avisos, `${duda}${yaTengo}*Paso 1 de 3* 📷\nMandame una foto de la pieza.`];
+    return {
+      texto: `${duda}${yaTengo}*Paso 1 de 3* 📷\nMandame una foto de la pieza.\n\n💡 Si tenés varias, mandame todas las fotos juntas y las cargamos de a una.`,
+    };
   }
   if (falta === "titulo") {
     const ejemplo = b.tituloSugerido ?? "Taza verde";
-    const sugerencia = b.tituloSugerido
-      ? `\n\nSi querés que se llame *${b.tituloSugerido}*, respondé *SÍ*.`
-      : "";
-    return [
-      ...avisos,
-      `${duda}${yaTengo}*Paso 2 de 3* 🏷️\n¿Cómo se llama la pieza?\nPor ejemplo: «${ejemplo}»${sugerencia}`,
-    ];
+    const sugerencia = b.tituloSugerido ? `\n\nSi querés que se llame *${b.tituloSugerido}*, tocá *Usar ese nombre*.` : "";
+    return {
+      texto: `${duda}${yaTengo}*Paso 2 de 3* 🏷️\n¿Cómo se llama la pieza?\nPor ejemplo: «${ejemplo}»${sugerencia}${espera}`,
+      botones: b.tituloSugerido ? [{ id: "sí", titulo: "✅ Usar ese nombre" }] : undefined,
+    };
   }
   if (falta === "precio") {
-    return [...avisos, `${duda}${yaTengo}*Paso 3 de 3* 💲\n¿Cuánto sale *${b.titulo}*?\nPor ejemplo: «8 mil»`];
+    return { texto: `${duda}${yaTengo}*Paso 3 de 3* 💲\n¿Cuánto sale *${b.titulo}*?\nPor ejemplo: «8 mil»${espera}` };
   }
 
   // Antes de publicar, siempre le mostramos el resumen y esperamos su SÍ.
   if (!confirmado) {
     conv.pendiente = intencionVacia("agregar");
     const revisar = b.dudoso || int.seguridad === "baja" ? "⚠️ Puede que haya escuchado mal, revisalo bien.\n\n" : "";
-    return [
-      ...avisos,
-      `${revisar}📋 ¿Está todo bien?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
-        "Respondé *SÍ* para publicarla en la página.\n\n¿Querés cambiar algún dato? Decime cuál, por ejemplo: «el nombre es Taza grande», «sale 9 mil» o mandame otra foto.",
-    ];
+    return {
+      texto:
+        `${revisar}📋 ¿Está todo bien?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
+        "Tocá *Sí, publicar* (o respondé SÍ) para ponerla en la página.\n\n¿Querés cambiar algún dato? Tocá *Cambiar algo*, o decímelo: «el nombre es Taza grande», «sale 9 mil»." +
+        espera,
+      botones: [
+        { id: "sí", titulo: "✅ Sí, publicar" },
+        { id: "no", titulo: "✏️ Cambiar algo" },
+      ],
+    };
   }
 
   const pieza = await agregarPieza(b.titulo!, b.precio!, b.foto!);
   delete conv.borrador;
   conv.ultimaPieza = pieza.numero;
-  return [
-    ...avisos,
-    `✅ ¡Publicada! Ya está en la página:\n\n${fichaPieza(pieza)}\n\n${urlPieza(pieza)}\n\n` +
-      "Si te equivocaste, decime «me equivoqué».",
-  ];
+  const publicada = `✅ ¡Publicada! Ya está en la página:\n\n${fichaPieza(pieza)}\n\n${urlPieza(pieza)}`;
+  const siguiente = await siguienteFoto(conv);
+  if (siguiente) return antes([publicada, "Ahora la próxima foto 👇"], siguiente);
+  return {
+    texto: `${publicada}\n\nSi te equivocaste, decime «me equivoqué».`,
+    botones: [B.otra, B.equivoque, B.menu],
+  };
 }
 
+// ---------- Vender, sacar, volver a poner (una o varias) ----------
+
+const VARIAS: Record<CambioVarias, { pregunta: string; hecho: string; historial: string }> = {
+  vender: { pregunta: "marcar como *vendida*", hecho: "Marqué como *VENDIDA*", historial: "vender" },
+  disponible: { pregunta: "volver a poner *a la venta*", hecho: "Volví a poner a la venta", historial: "volver a poner" },
+  sacar: { pregunta: "*sacar de la página*", hecho: "Saqué de la página", historial: "sacar" },
+};
+
+async function cambiarVariasPiezas(int: Intencion, conv: ConversacionGuardada, confirmado: boolean): Promise<Respuesta> {
+  const cambio = int.accion as CambioVarias;
+  const pedidas = int.piezas?.length ? int.piezas : int.pieza !== null ? [int.pieza] : [];
+  if (!pedidas.length) {
+    if (cambio === "vender" || cambio === "sacar") return elegirPieza(cambio);
+    return {
+      texto: "¿Qué número de pieza? Por ejemplo: «la 7 volvió».\n\nSi no te acordás los números, mandame «lista».",
+      botones: [B.menu],
+    };
+  }
+
+  const todas = await listarPiezas();
+  const encontradas = pedidas.map((n) => todas.find((p) => p.numero === n)).filter((p): p is Pieza => !!p);
+  const noEstan = pedidas.filter((n) => !todas.some((p) => p.numero === n));
+  const avisoNoEstan = noEstan.length
+    ? `No encontré ${noEstan.length === 1 ? `la pieza N° ${noEstan[0]}` : `las piezas N° ${listaNumeros(noEstan)}`} 🤔`
+    : "";
+  if (!encontradas.length) return { texto: `${avisoNoEstan}\n\nMandame «lista» para ver cuáles hay.`, botones: [B.menu] };
+
+  // Las que ya están como se pide no se tocan.
+  const yaEstaban = encontradas.filter(
+    (p) => (cambio === "vender" && p.estado === "vendida") || (cambio === "disponible" && p.estado === "disponible"),
+  );
+  const aCambiar = encontradas.filter((p) => !yaEstaban.includes(p));
+  const avisoYa = yaEstaban.length
+    ? yaEstaban.length === 1
+      ? `La ${nombrePieza(yaEstaban[0])} ya estaba ${cambio === "vender" ? "vendida" : "a la venta"} 👍`
+      : `Las N° ${listaNumeros(yaEstaban.map((p) => p.numero))} ya estaban ${cambio === "vender" ? "vendidas" : "a la venta"} 👍`
+    : "";
+  const avisos = [avisoNoEstan, avisoYa].filter(Boolean);
+  if (!aCambiar.length) return { texto: avisos.join("\n\n"), botones: [B.menu] };
+
+  const precioVenta = cambio === "vender" && aCambiar.length === 1 && int.precio ? int.precio : undefined;
+  const que = VARIAS[cambio];
+  const detalle =
+    aCambiar.length === 1
+      ? `la ${nombrePieza(aCambiar[0])}`
+      : `estas ${aCambiar.length} piezas:\n${aCambiar.map((p) => `• N° ${p.numero} · ${p.titulo}`).join("\n")}\n`;
+
+  // Todo cambio en la página se confirma antes, así nunca se toca algo por un audio mal entendido.
+  if (!confirmado) {
+    conv.pendiente = { ...int, pieza: null, piezas: aCambiar.map((p) => p.numero), precio: precioVenta ?? null };
+    const revisar = int.seguridad === "baja" ? "⚠️ No sé si entendí bien, revisalo.\n\n" : "";
+    const enPrecio = precioVenta ? ` en *${formatoPrecio(precioVenta)}*` : "";
+    const notaVentas =
+      cambio === "sacar" && aCambiar.some((p) => p.estado === "vendida")
+        ? "\n\n_(Las ventas quedan anotadas igual para tus cuentas.)_"
+        : "";
+    return antes(avisos, {
+      texto: `${revisar}¿Querés ${que.pregunta}${enPrecio} ${detalle}?${notaVentas}`,
+      botones: [B.si, B.no],
+    });
+  }
+
+  const numeros = aCambiar.map((p) => p.numero);
+  const hechas = await cambiarVarias(
+    numeros,
+    cambio,
+    `${que.historial} ${numeros.length === 1 ? "la" : "las"} ${listaNumeros(numeros)}`,
+    precioVenta,
+  );
+  if (!hechas.length)
+    return { texto: "No encontré esas piezas 🤔 Mandame «lista» para ver cuáles hay.", botones: [B.menu] };
+  if (cambio === "sacar") {
+    if (conv.ultimaPieza && numeros.includes(conv.ultimaPieza)) delete conv.ultimaPieza;
+  } else conv.ultimaPieza = numeros[numeros.length - 1];
+
+  const cuales = hechas.length === 1 ? `la ${nombrePieza(hechas[0])}` : `${hechas.length} piezas: N° ${listaNumeros(numeros)}`;
+  const emoji = cambio === "vender" ? "🎉 ¡Qué bien!" : cambio === "sacar" ? "🗑️ Listo." : "✅ Listo.";
+  const despues =
+    cambio === "vender"
+      ? `\n\nEn la página ${hechas.length === 1 ? "queda" : "quedan"} con el sello VENDIDA, así la gente te puede encargar una parecida.\nSi preferís sacar${hechas.length === 1 ? "la" : "las"}, decime «sacá las vendidas».`
+      : "\n\nSi fue un error, decime «me equivoqué».";
+  return {
+    texto: `${emoji} ${que.hecho} ${cuales}.${despues}`,
+    botones: cambio === "vender" ? [B.ventas, B.equivoque, B.menu] : [B.equivoque, B.menu],
+  };
+}
+
+// ---------- Cambiar nombre, precio o foto ----------
+
 const DESCRIPCION: Record<string, (p: Pieza, i: Intencion) => string> = {
-  vender: (p) => `marcar como *vendida* la ${nombrePieza(p)}`,
-  disponible: (p) => `volver a poner *a la venta* la ${nombrePieza(p)}`,
-  sacar: (p) => `*sacar de la página* la ${nombrePieza(p)}`,
-  cambiar_precio: (p, i) => `cambiar el precio de la ${nombrePieza(p)} a *${formatoPrecio(i.precio!)}*`,
-  cambiar_titulo: (p, i) => `cambiarle el nombre a la ${nombrePieza(p)} por *${i.titulo}*`,
+  cambiar_precio: (p, i) =>
+    `cambiar el precio de la ${nombrePieza(p)} de ${formatoPrecio(p.precio)} a *${formatoPrecio(i.precio!)}*`,
+  cambiar_titulo: (p, i) => `cambiarle el nombre a la pieza N° ${p.numero} de «${p.titulo}» a *${i.titulo}*`,
   cambiar_foto: (p) => `cambiar la foto de la ${nombrePieza(p)}`,
 };
 
@@ -366,67 +709,59 @@ async function modificar(
   conv: ConversacionGuardada,
   fotoId: string | undefined,
   confirmado: boolean,
-): Promise<string[]> {
-  const esCorreccion = int.accion.startsWith("cambiar_");
-  const numero = int.pieza ?? (esCorreccion ? conv.ultimaPieza : undefined) ?? null;
+): Promise<Respuesta> {
+  const numero = int.pieza ?? conv.ultimaPieza ?? null;
 
-  if (numero === null) {
-    return ["¿Qué número de pieza? Por ejemplo: «vendí la 7».\n\nSi no te acordás los números, mandame «lista»."];
-  }
+  if (numero === null) return elegirPieza("cambiar");
   const pieza = await buscarPieza(numero);
-  if (!pieza) return [`No encontré la pieza N° ${numero} 🤔\n\nMandame «lista» para ver cuáles hay.`];
+  if (!pieza)
+    return { texto: `No encontré la pieza N° ${numero} 🤔\n\nMandame «lista» para ver cuáles hay.`, botones: [B.menu] };
 
-  if (int.accion === "cambiar_precio" && !int.precio)
-    return [`¿Cuál es el precio nuevo de la ${nombrePieza(pieza)}?\nPor ejemplo: «la ${numero} sale 12 mil»`];
-  if (int.accion === "cambiar_titulo" && !int.titulo)
-    return [`¿Cómo se llama ahora la ${nombrePieza(pieza)}?`];
-  if (int.accion === "cambiar_foto" && !fotoId)
-    return [`Mandame la foto nueva y escribí abajo «foto de la ${numero}» 📷`];
+  if (int.accion === "cambiar_precio" && !int.precio) {
+    conv.esperando = { accion: "cambiar_precio", pieza: numero };
+    return { texto: `¿Cuál es el precio nuevo de la ${nombrePieza(pieza)}?\nPor ejemplo: «12 mil»` };
+  }
+  if (int.accion === "cambiar_titulo" && !int.titulo) {
+    conv.esperando = { accion: "cambiar_titulo", pieza: numero };
+    return { texto: `¿Cómo se llama ahora la ${nombrePieza(pieza)}?` };
+  }
+  if (int.accion === "cambiar_foto" && !fotoId) {
+    conv.esperando = { accion: "cambiar_foto", pieza: numero };
+    return { texto: `Mandame la foto nueva de la ${nombrePieza(pieza)} 📷` };
+  }
 
   // Todo cambio en la página se confirma antes, así nunca se toca algo por un audio mal entendido.
   if (!confirmado) {
     conv.pendiente = { ...int, pieza: numero };
     if (fotoId) conv.pendienteFoto = fotoId;
     const revisar = int.seguridad === "baja" ? "⚠️ No sé si entendí bien, revisalo.\n\n" : "";
-    return [`${revisar}¿Querés ${DESCRIPCION[int.accion](pieza, int)}?\n\nRespondé *SÍ* o *NO*.`];
+    return { texto: `${revisar}¿Querés ${DESCRIPCION[int.accion](pieza, int)}?`, botones: [B.si, B.no] };
   }
 
   conv.ultimaPieza = numero;
-  switch (int.accion) {
-    case "vender": {
-      if (pieza.estado === "vendida") return [`La ${nombrePieza(pieza)} ya estaba marcada como vendida 👍`];
-      const p = await modificarPieza(numero, { estado: "vendida" }, `vender la ${numero}`);
-      return [`✅ ¡Qué bien! Marqué como *VENDIDA* la ${nombrePieza(p!)}.\n\nSi querés sacarla de la página, decime «sacá la ${numero}».`];
-    }
-    case "disponible": {
-      const p = await modificarPieza(numero, { estado: "disponible" }, `volver a poner la ${numero}`);
-      return [`✅ La ${nombrePieza(p!)} está otra vez a la venta.`];
-    }
-    case "sacar": {
-      await sacarPieza(numero);
-      if (conv.ultimaPieza === numero) delete conv.ultimaPieza;
-      return [`🗑️ Listo, saqué de la página la ${nombrePieza(pieza)}.\n\nSi fue un error, decime «me equivoqué».`];
-    }
-    case "cambiar_precio": {
-      const p = await modificarPieza(numero, { precio: int.precio! }, `cambiar el precio de la ${numero}`);
-      return [`✅ Cambié el precio:\n\n${fichaPieza(p!)}`];
-    }
-    case "cambiar_titulo": {
-      const p = await modificarPieza(numero, { titulo: int.titulo! }, `cambiar el nombre de la ${numero}`);
-      return [`✅ Cambié el nombre:\n\n${fichaPieza(p!)}`];
-    }
-    case "cambiar_foto": {
-      const p = await modificarPieza(numero, { foto: fotoId! }, `cambiar la foto de la ${numero}`);
-      return [`✅ Cambié la foto de la ${nombrePieza(p!)}.\n\n${urlPieza(p!)}`];
-    }
-  }
-  return [];
+  const cambios =
+    int.accion === "cambiar_precio"
+      ? { precio: int.precio! }
+      : int.accion === "cambiar_titulo"
+        ? { titulo: int.titulo! }
+        : { foto: fotoId! };
+  const que = int.accion === "cambiar_precio" ? "el precio" : int.accion === "cambiar_titulo" ? "el nombre" : "la foto";
+  const p = await modificarPieza(numero, cambios, `cambiar ${que} de la ${numero}`);
+  if (!p) return { texto: `No encontré la pieza N° ${numero} 🤔`, botones: [B.menu] };
+  return {
+    texto: `✅ Cambié ${que}:\n\n${fichaPieza(p)}\n\n${urlPieza(p)}`,
+    botones: [{ id: `menu:cambiar:${numero}`, titulo: "✏️ Cambiar otra cosa" }, B.equivoque, B.menu],
+  };
 }
 
 // ---------- Textos ----------
 
-function nombrePieza(p: Pieza) {
+function nombrePieza(p: Pick<Pieza, "numero" | "titulo">) {
   return `pieza N° ${p.numero} (${p.titulo})`;
+}
+
+function listaNumeros(ns: number[]) {
+  return ns.length === 1 ? String(ns[0]) : `${ns.slice(0, -1).join(", ")} y ${ns[ns.length - 1]}`;
 }
 
 function fichaPieza(p: Pieza) {
@@ -434,30 +769,77 @@ function fichaPieza(p: Pieza) {
 }
 
 function urlPieza(p: Pieza) {
-  return `${config.urlSitio}/#pieza-${p.numero}`;
+  return `${config.urlSitio}/pieza/${p.numero}`;
 }
 
-async function textoLista() {
+async function textoLista(): Promise<Respuesta> {
   const piezas = await listarPiezas();
-  if (!piezas.length) return "Todavía no hay piezas en la página.\n\nMandame una foto con el nombre y el precio para publicar la primera 📷";
-  const lineas = piezas.map(
-    (p) => `*N° ${p.numero}* · ${p.titulo} · ${formatoPrecio(p.precio)}${p.estado === "vendida" ? " · _vendida_" : ""}`,
-  );
-  return `📋 Tenés ${piezas.length} ${piezas.length === 1 ? "pieza" : "piezas"} en la página:\n\n${lineas.join("\n")}`;
+  if (!piezas.length)
+    return {
+      texto: "Todavía no hay piezas en la página.\n\nMandame una foto para publicar la primera 📷",
+      botones: [B.otra],
+    };
+  const disponibles = piezas.filter((p) => p.estado === "disponible");
+  const vendidas = piezas.filter((p) => p.estado === "vendida");
+  const linea = (p: Pieza) => `*N° ${p.numero}* · ${p.titulo} · ${formatoPrecio(p.precio)}`;
+  const partes = [`📋 Tenés ${piezas.length} ${piezas.length === 1 ? "pieza" : "piezas"} en la página.`];
+  if (disponibles.length) partes.push(`*A la venta (${disponibles.length}):*\n${disponibles.map(linea).join("\n")}`);
+  if (vendidas.length) partes.push(`*Ya vendidas (${vendidas.length}):*\n${vendidas.map(linea).join("\n")}`);
+  return { texto: partes.join("\n\n"), botones: [B.otra, B.menu] };
 }
 
-function textoAyuda() {
+const ZONA = "America/Argentina/Buenos_Aires";
+const mesDe = (d: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric", month: "2-digit" }).format(d);
+const nombreMes = (d: Date) => new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, month: "long" }).format(d);
+const diaMes = (d: Date) => new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, day: "numeric", month: "numeric" }).format(d);
+
+/** Resumen de ventas: este mes, el anterior, desde el principio, y lo que queda a la venta. */
+async function textoVentas() {
+  const [ventas, piezas] = await Promise.all([listarVentas(), listarPiezas()]);
+  const ahora = new Date();
+  // Un día del mes pasado (mitad de mes, para no caer en el borde por la zona horaria).
+  const [anio, mes] = mesDe(ahora).split("-").map(Number);
+  const mesPasadoFecha = new Date(Date.UTC(mes === 1 ? anio - 1 : anio, mes === 1 ? 11 : mes - 2, 15));
+
+  const resumen = (vs: typeof ventas) => {
+    const total = vs.reduce((s, v) => s + v.precio, 0);
+    return vs.length ? `${vs.length} ${vs.length === 1 ? "pieza" : "piezas"} · *${formatoPrecio(total)}*` : "nada";
+  };
+  const deEsteMes = ventas.filter((v) => mesDe(new Date(v.fecha)) === mesDe(ahora));
+  const delPasado = ventas.filter((v) => mesDe(new Date(v.fecha)) === mesDe(mesPasadoFecha));
+  const disponibles = piezas.filter((p) => p.estado === "disponible");
+  const enVenta = disponibles.reduce((s, p) => s + p.precio, 0);
+  const quedan = disponibles.length
+    ? `🏷️ Todavía a la venta: ${disponibles.length} ${disponibles.length === 1 ? "pieza" : "piezas"} (${formatoPrecio(enVenta)} en total)`
+    : "🏷️ No te queda nada a la venta. ¡Hora de hornear! 🔥";
+
+  if (!ventas.length) {
+    return [
+      "📊 *Tus ventas*",
+      "",
+      "Todavía no anotaste ninguna venta.",
+      "Cuando vendas algo, decime «vendí la 3» y la sumo acá.",
+      "",
+      quedan,
+    ].join("\n");
+  }
+
+  const mayor = ventas.reduce((a, b) => (b.precio > a.precio ? b : a));
+  const ultimas = [...ventas].reverse().slice(0, 5);
   return [
-    "¡Hola Norma! 👋 Así se usa:",
+    "📊 *Tus ventas*",
     "",
-    "📷 *Pieza nueva:* mandá una foto. Después te pregunto el nombre y el precio, de a uno.",
-    "(Si querés, podés mandar todo junto: foto + «Jarrón azul 15 mil»)",
+    `*Este mes* (${nombreMes(ahora)}): ${resumen(deEsteMes)}`,
+    `*Mes pasado* (${nombreMes(mesPasadoFecha)}): ${resumen(delPasado)}`,
+    `*Desde el principio:* ${resumen(ventas)}`,
     "",
-    "✅ *Vendiste algo:* «vendí la 7»",
-    "💲 *Cambiar precio:* «la 7 sale 12 mil»",
-    "🗑️ *Sacar una pieza:* «sacá la 7»",
-    "📋 *Ver todo:* «lista»",
-    "↩️ *Si te equivocaste:* «me equivoqué»",
+    `🏆 La venta más grande: N° ${mayor.numero} · ${mayor.titulo} (${formatoPrecio(mayor.precio)})`,
+    "",
+    "*Últimas ventas:*",
+    ...ultimas.map((v) => `• ${diaMes(new Date(v.fecha))} · N° ${v.numero} · ${v.titulo} · ${formatoPrecio(v.precio)}`),
+    "",
+    quedan,
   ].join("\n");
 }
 

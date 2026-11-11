@@ -40,14 +40,14 @@ export async function POST(request: Request) {
   };
 
   try {
-    const respuestas = await procesarMensaje({
+    const r = await procesarMensaje({
       de,
       texto: (form.get("texto") as string | null) ?? undefined,
       foto: await adjunto("foto"),
       audio: await adjunto("audio"),
       sinIA: form.get("sinIA") === "1",
     });
-    return Response.json({ respuestas });
+    return Response.json({ respuestas: [r.texto], botones: r.botones, lista: r.lista });
   } catch (e) {
     return Response.json({ respuestas: [`Error: ${(e as Error).message}`] }, { status: 400 });
   }

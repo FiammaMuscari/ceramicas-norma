@@ -61,7 +61,7 @@ async function Catalogo() {
         <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
           {ordenadas.map((p) => (
             <li key={p.numero}>
-              <Tarjeta pieza={p} telefono={config.telefonoNorma} />
+              <Tarjeta pieza={p} telefono={config.telefonoNorma} sitio={config.urlSitio} />
             </li>
           ))}
         </ul>

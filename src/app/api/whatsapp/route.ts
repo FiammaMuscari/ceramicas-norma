@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { after } from "next/server";
 import { procesarMensaje } from "@/lib/bot/motor";
-import type { Adjunto, MensajeEntrante } from "@/lib/bot/tipos";
+import type { Adjunto, MensajeEntrante, Respuesta } from "@/lib/bot/tipos";
 
 /**
  * Webhook de WhatsApp Cloud API (Meta).
@@ -25,6 +25,9 @@ type MensajeMeta = {
   text?: { body: string };
   image?: { id: string; mime_type: string; caption?: string };
   audio?: { id: string; mime_type: string };
+  // Lo que Norma toca en un botón o en una lista del bot.
+  interactive?: { button_reply?: { id: string; title: string }; list_reply?: { id: string; title: string } };
+  button?: { text: string; payload?: string };
 };
 
 const procesados = new Set<string>();
@@ -72,10 +75,10 @@ export async function POST(request: Request) {
         await marcarLeido(m.id);
         const entrada = await convertir(m);
         if (!entrada) {
-          await enviarTexto(m.from, "Por ahora entiendo fotos, audios y mensajes de texto 🙂");
+          await enviar(m.from, { texto: "Por ahora entiendo fotos, audios y mensajes de texto 🙂" });
           continue;
         }
-        await enviarTexto(m.from, (await procesarMensaje(entrada)).join("\n\n"));
+        await enviar(m.from, await procesarMensaje(entrada));
       } catch (e) {
         console.error("[whatsapp] error:", e);
       }
@@ -87,6 +90,11 @@ export async function POST(request: Request) {
 
 async function convertir(m: MensajeMeta): Promise<MensajeEntrante | null> {
   if (m.type === "text") return { de: m.from, texto: m.text?.body };
+  if (m.type === "interactive") {
+    const id = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id;
+    return id ? { de: m.from, texto: id } : null;
+  }
+  if (m.type === "button" && m.button) return { de: m.from, texto: m.button.payload || m.button.text };
   if (m.type === "image" && m.image)
     return { de: m.from, texto: m.image.caption, foto: await descargar(m.image.id, m.image.mime_type) };
   if (m.type === "audio" && m.audio) return { de: m.from, audio: await descargar(m.audio.id, m.audio.mime_type) };
@@ -102,17 +110,73 @@ async function descargar(mediaId: string, mime: string): Promise<Adjunto> {
   return { buffer: Buffer.from(await res.arrayBuffer()), mime };
 }
 
-async function enviarTexto(para: string, texto: string) {
+/** Corta sin romper emojis (WhatsApp limita el largo de botones y opciones). */
+const corto = (s: string, max: number) => {
+  const letras = Array.from(s);
+  return letras.length <= max ? s : letras.slice(0, max - 1).join("") + "…";
+};
+
+/** Arma el mensaje para Meta: texto solo, con botones, o con una lista para elegir. */
+function cuerpos(r: Respuesta): object[] {
+  if (!r.botones?.length && !r.lista) return [{ type: "text", text: { body: r.texto, preview_url: true } }];
+
+  // El texto de un mensaje con botones tiene un máximo de 1024 letras: si es más largo,
+  // va primero el texto y después un mensaje corto con los botones.
+  let texto = r.texto;
+  const previos: object[] = [];
+  if (texto.length > 1000) {
+    const corte = texto.lastIndexOf("\n\n", 1000);
+    const resto = corte > 0 ? texto.slice(corte + 2) : "👇";
+    const inicio = corte > 0 ? texto.slice(0, corte) : texto;
+    previos.push({ type: "text", text: { body: inicio, preview_url: true } });
+    texto = resto.length > 1000 ? "👇" : resto;
+  }
+
+  const interactivo = r.lista
+    ? {
+        type: "list",
+        body: { text: texto },
+        action: {
+          button: corto(r.lista.boton, 20),
+          sections: [
+            {
+              title: "Opciones",
+              rows: r.lista.opciones.slice(0, 10).map((o) => ({
+                id: o.id,
+                title: corto(o.titulo, 24),
+                ...(o.descripcion ? { description: corto(o.descripcion, 72) } : {}),
+              })),
+            },
+          ],
+        },
+      }
+    : {
+        type: "button",
+        body: { text: texto },
+        action: {
+          buttons: r.botones!.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: corto(b.titulo, 20) } })),
+        },
+      };
+  return [...previos, { type: "interactive", interactive: interactivo }];
+}
+
+async function enviar(para: string, r: Respuesta) {
+  for (const cuerpo of cuerpos(r)) {
+    const ok = await enviarCuerpo(para, cuerpo);
+    // Si WhatsApp no acepta los botones, que al menos le llegue el texto.
+    if (!ok && (cuerpo as { type: string }).type === "interactive") {
+      await enviarCuerpo(para, { type: "text", text: { body: r.texto, preview_url: true } });
+      return;
+    }
+  }
+}
+
+async function enviarCuerpo(para: string, cuerpo: object): Promise<boolean> {
   const intentar = (to: string) =>
     fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        type: "text",
-        text: { body: texto, preview_url: true },
-      }),
+      body: JSON.stringify({ messaging_product: "whatsapp", to, ...cuerpo }),
     });
   // Celulares de Argentina: WhatsApp los manda como "549 223 1234567", pero Meta a veces solo
   // acepta el formato viejo "54 223 15 1234567". Probamos variantes y recordamos la que funciona.
@@ -123,12 +187,13 @@ async function enviarTexto(para: string, texto: string) {
     res = await intentar(to);
     if (res.ok) {
       formatoQueAnda.set(para, to);
-      return;
+      return true;
     }
     const error = await res.clone().json().catch(() => null);
     if (error?.error?.code !== 131030) break; // otro error: no tiene sentido seguir probando
   }
   if (res) console.error("[whatsapp] no pude enviar:", await res.text());
+  return false;
 }
 
 const formatoQueAnda = new Map<string, string>();

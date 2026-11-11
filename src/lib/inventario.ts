@@ -13,12 +13,16 @@ export type Pieza = {
   actualizada: string;
 };
 
-type Instantanea = { descripcion: string; piezas: Pieza[]; proximoNumero: number };
+/** Registro de cada venta: queda aunque después se saque la pieza de la página. */
+export type Venta = { numero: number; titulo: string; precio: number; fecha: string };
+
+type Instantanea = { descripcion: string; piezas: Pieza[]; proximoNumero: number; ventas?: Venta[] };
 
 type Datos = {
   piezas: Pieza[];
   proximoNumero: number;
   historial: Instantanea[];
+  ventas?: Venta[];
 };
 
 const CLAVE = "inventario";
@@ -29,7 +33,12 @@ const leer = () => almacen().leer<Datos>(CLAVE, VACIO);
 const actualizar = <R>(fn: (d: Datos) => R) => almacen().actualizar<Datos, R>(CLAVE, VACIO, fn);
 
 function instantanea(d: Datos, descripcion: string) {
-  d.historial.push({ descripcion, piezas: structuredClone(d.piezas), proximoNumero: d.proximoNumero });
+  d.historial.push({
+    descripcion,
+    piezas: structuredClone(d.piezas),
+    proximoNumero: d.proximoNumero,
+    ventas: structuredClone(d.ventas ?? []),
+  });
   if (d.historial.length > MAX_HISTORIAL) d.historial.shift();
 }
 
@@ -129,6 +138,52 @@ export function deshacer() {
     if (!ultima) return null;
     d.piezas = ultima.piezas;
     d.proximoNumero = ultima.proximoNumero;
+    if (ultima.ventas) d.ventas = ultima.ventas;
     return ultima.descripcion;
+  });
+}
+
+/** Ventas registradas. Las piezas vendidas antes de que existiera el registro se cuentan con su última fecha. */
+export async function listarVentas(): Promise<Venta[]> {
+  const d = await leer();
+  const ventas = [...(d.ventas ?? [])];
+  for (const p of d.piezas) {
+    if (p.estado === "vendida" && !ventas.some((v) => v.numero === p.numero))
+      ventas.push({ numero: p.numero, titulo: p.titulo, precio: p.precio, fecha: p.actualizada });
+  }
+  return ventas.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+export type CambioVarias = "vender" | "disponible" | "sacar";
+
+/**
+ * Vende, vuelve a poner a la venta o saca varias piezas de una vez (un solo "me equivoqué" lo deshace todo).
+ * Devuelve las piezas tocadas, como estaban antes del cambio.
+ */
+export function cambiarVarias(numeros: number[], cambio: CambioVarias, descripcion: string, precioVenta?: number) {
+  return actualizar((d) => {
+    const tocadas = d.piezas.filter((p) => numeros.includes(p.numero));
+    if (!tocadas.length) return [];
+    instantanea(d, descripcion);
+    const ahora = new Date().toISOString();
+    d.ventas ??= [];
+    if (cambio === "sacar") {
+      d.piezas = d.piezas.filter((p) => !numeros.includes(p.numero));
+      return tocadas.map((p) => structuredClone(p));
+    }
+    const antes = tocadas.map((p) => structuredClone(p));
+    for (const p of tocadas) {
+      if (cambio === "vender" && p.estado !== "vendida") {
+        p.estado = "vendida";
+        d.ventas.push({ numero: p.numero, titulo: p.titulo, precio: precioVenta ?? p.precio, fecha: ahora });
+      } else if (cambio === "disponible" && p.estado === "vendida") {
+        p.estado = "disponible";
+        // Si la venta se cayó, no cuenta.
+        const i = d.ventas.findLastIndex((v) => v.numero === p.numero);
+        if (i >= 0) d.ventas.splice(i, 1);
+      }
+      p.actualizada = ahora;
+    }
+    return antes;
   });
 }

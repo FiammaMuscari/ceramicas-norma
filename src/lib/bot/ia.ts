@@ -38,16 +38,25 @@ function instrucciones(ctx: Contexto) {
   const pendiente = ctx.conversacion.pendiente
     ? `El bot le acaba de hacer una pregunta de sí o no (acción pendiente: ${ctx.conversacion.pendiente.accion}).`
     : "";
+  const enEspera = ctx.conversacion.fotosEnEspera?.length
+    ? `Además hay ${ctx.conversacion.fotosEnEspera.length} foto(s) más esperando para cargarse después.`
+    : "";
+  const e = ctx.conversacion.esperando;
+  const esperando = e
+    ? `El bot le acaba de preguntar ${e.accion === "cambiar_precio" ? "el precio nuevo" : e.accion === "cambiar_titulo" ? "el nombre nuevo" : "la foto nueva"} de la pieza N° ${e.pieza}: si contesta eso, la acción es ${e.accion} con pieza=${e.pieza}.`
+    : "";
 
   return `Sos el asistente de Norma, una ceramista argentina de 70 años que maneja su catálogo de piezas mandando mensajes y audios por WhatsApp. Tu única tarea es entender qué quiere hacer y devolver un JSON. No inventes datos.
 
 Acciones posibles:
 - agregar: publicar una pieza nueva (o completar la que está a medio cargar con nombre, precio o foto).
-- vender: marcar una pieza como vendida.
+- vender: marcar una o varias piezas como vendidas. Si dice a cuánto la vendió ("vendí la 3 en 18 mil"), ponelo en precio.
 - disponible: volver a poner una pieza vendida como disponible.
-- sacar: borrar una pieza de la página.
+- sacar: borrar una o varias piezas de la página.
+- sacar_vendidas: sacar de la página todas las piezas vendidas ("borrá las vendidas").
 - cambiar_precio, cambiar_titulo, cambiar_foto: corregir una pieza existente.
 - listar: quiere saber qué tiene publicado.
+- ventas: quiere saber cuánto vendió ("¿cuánto vendí este mes?", "mis ventas").
 - deshacer: "me equivoqué", "volvé atrás".
 - si / no: responde a una pregunta del bot.
 - ayuda: saluda o pregunta cómo se usa.
@@ -59,6 +68,7 @@ Reglas:
   · titulo = QUÉ es la pieza, como iría en una etiqueta: "es un set de animales" → "Set de animales"; "subí esta taza verde" → "Taza verde". Sin artículos ("un", "una", "el"), sin verbos ("es", "subí", "sale") y sin el precio.
   · precio = cuánto sale, en pesos.
   · pieza = número de una pieza que YA está en el inventario. Nunca uses un número dicho como precio ni como parte del nombre.
+  · piezas = si nombra VARIAS piezas para vender, sacar o volver a poner a la venta ("vendí la 2, la 4 y la 5"), la lista de números [2,4,5]; si es una sola, null.
 - Precios en pesos argentinos, número entero. "15 mil", "quince mil", "15 lucas", "15k", "15.000" = 15000. Un número suelto chico como precio ("sale 12") significa miles: 12000.
 - "la 7", "la número 7", "pieza 7" se refiere a la pieza N° 7. Si nombra la pieza ("el jarrón azul"), buscá su número en el inventario por parecido de nombre, aunque el audio esté mal transcripto ("jarra azul" = "Jarrón azul"). Si nombra una pieza, NO uses la última pieza tocada. Si hay más de una que coincide, pieza=null y seguridad="baja".
 - Si corrige algo sin decir qué pieza ("no, el precio es 12 mil", "se llama taza, no tasa"), es la última pieza que tocó, o la que está a medio cargar si hay una (en ese caso la acción es agregar).
@@ -72,8 +82,10 @@ Inventario actual:
 ${inventario}
 
 ${borrador}
+${enEspera}
 ${ultima}
-${pendiente}`.trim();
+${pendiente}
+${esperando}`.trim();
 }
 
 function normalizarIntencion(x: Record<string, unknown>): Intencion {
@@ -83,6 +95,7 @@ function normalizarIntencion(x: Record<string, unknown>): Intencion {
   return {
     accion,
     pieza: num(x.pieza),
+    piezas: Array.isArray(x.piezas) ? [...new Set(x.piezas.map(num).filter((n): n is number => n !== null))] : null,
     titulo: str(x.titulo),
     precio: num(x.precio),
     transcripcion: str(x.transcripcion),
@@ -98,6 +111,7 @@ const ESQUEMA_GEMINI = {
   properties: {
     accion: { type: "STRING", enum: [...ACCIONES] },
     pieza: { type: "INTEGER", nullable: true },
+    piezas: { type: "ARRAY", items: { type: "INTEGER" }, nullable: true },
     titulo: { type: "STRING", nullable: true },
     precio: { type: "INTEGER", nullable: true },
     transcripcion: { type: "STRING", nullable: true },
@@ -195,7 +209,7 @@ async function conGroq(ctx: Contexto, texto?: string, audio?: Adjunto, foto?: Ad
           role: "system",
           content:
             instrucciones(ctx) +
-            `\n\nRespondé SOLO un objeto JSON con estas claves: accion (una de: ${ACCIONES.join(", ")}), pieza (número o null), titulo (texto o null), precio (número o null), transcripcion (null), titulo_sugerido (null, no podés ver la foto), seguridad ("alta" o "baja").`,
+            `\n\nRespondé SOLO un objeto JSON con estas claves: accion (una de: ${ACCIONES.join(", ")}), pieza (número o null), piezas (lista de números o null), titulo (texto o null), precio (número o null), transcripcion (null), titulo_sugerido (null, no podés ver la foto), seguridad ("alta" o "baja").`,
         },
         { role: "user", content: mensaje || "[mensaje vacío]" },
       ],
