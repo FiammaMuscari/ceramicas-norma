@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Piezas de cerámica hechas a mano por Norma.",
     start_url: "/",
     display: "standalone",
-    background_color: "#fbf7f1",
-    theme_color: "#fbf7f1",
+    background_color: "#faf2ed",
+    theme_color: "#faf2ed",
     lang: "es-AR",
     icons: [
       { src: "/icono-192.png", sizes: "192x192", type: "image/png" },

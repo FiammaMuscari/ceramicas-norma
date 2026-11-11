@@ -13,6 +13,7 @@ const atkinson = Atkinson_Hyperlegible({
 const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],
+  style: ["normal", "italic"],
   axes: ["SOFT"],
 });
 
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#fbf7f1",
+  themeColor: "#faf2ed",
   width: "device-width",
   initialScale: 1,
 };

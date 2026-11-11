@@ -31,12 +31,12 @@ export function Tarjeta({
   return (
     <article
       id={`pieza-${pieza.numero}`}
-      className={`scroll-mt-6 rounded-[2rem] border-2 ${borde} ${fondo} p-3 shadow-[0_6px_18px_rgb(46_35_28/0.07)]`}
+      className={`flex h-full scroll-mt-6 flex-col rounded-[2rem] border-2 ${borde} ${fondo} p-3 shadow-[0_6px_18px_rgb(58_42_36/0.06)]`}
     >
       <button
         type="button"
         onClick={() => dialogo.current?.showModal()}
-        className="group relative block w-full cursor-zoom-in overflow-hidden rounded-[1.5rem] bg-papel"
+        className="group relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-[1.5rem] bg-arena"
         aria-label={`Ver más grande la foto de ${pieza.titulo}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- las fotos ya se optimizan al subirlas */}
@@ -48,13 +48,17 @@ export function Tarjeta({
           loading={prioridad ? "eager" : "lazy"}
           fetchPriority={prioridad ? "high" : "auto"}
           decoding="async"
-          className={`h-auto w-full transition duration-300 group-hover:scale-[1.02] ${vendida ? "opacity-60 grayscale-[40%]" : ""}`}
+          className={`size-full object-cover transition duration-300 group-hover:scale-[1.03] ${vendida ? "opacity-60 grayscale-[40%]" : ""}`}
         />
-        <span className="absolute top-3 left-3 rounded-full bg-papel/95 px-3 py-0.5 text-lg font-bold text-tinta shadow-sm">
+        <span className="absolute top-3 left-3 rounded-full bg-papel/95 px-3.5 py-0.5 text-lg font-bold shadow-sm">
           N° {pieza.numero}
         </span>
-        <span className="absolute right-3 bottom-3 rounded-full bg-papel/95 px-3 py-1 text-base font-bold text-tinta shadow-sm">
-          🔍 Ampliar
+        <span className="absolute right-3 bottom-3 flex items-center gap-1.5 rounded-full bg-papel/95 px-3.5 py-1 text-base font-bold shadow-sm">
+          <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+            <circle cx="10" cy="10" r="6.5" />
+            <path d="m15 15 6 6" />
+          </svg>
+          Ampliar
         </span>
         {vendida && (
           <span className="absolute inset-0 flex items-center justify-center">
@@ -65,23 +69,21 @@ export function Tarjeta({
         )}
       </button>
 
-      <div className="flex flex-col gap-1 px-1 pt-4 pb-1 sm:px-2">
+      <div className="flex flex-1 flex-col px-1 pt-4 pb-1 sm:px-3 sm:pb-2">
         <h3 className="font-titulo text-2xl leading-snug font-semibold text-balance">
           <Link href={`/pieza/${pieza.numero}`} className="hover:underline">
             {pieza.titulo}
           </Link>
         </h3>
-        <p className={`text-2xl font-bold ${vendida ? "text-tinta-suave line-through decoration-2" : "text-terracota"}`}>
+        <p className={`mt-1 text-2xl font-bold ${vendida ? "text-tinta-suave line-through decoration-2" : "text-terracota"}`}>
           {formatoPrecio(pieza.precio)}
         </p>
-        {vendida && <p className="text-lg text-tinta-suave">Norma puede hacerte una parecida.</p>}
+        {vendida && <p className="mt-1 text-lg text-tinta-suave">Norma puede hacerte una parecida.</p>}
+        {/* Empuja el botón al pie, así todos quedan alineados aunque los nombres tengan distinto largo */}
+        <div aria-hidden className="min-h-4 flex-1" />
         <a
           href={enlace}
-          className={`mt-3 flex min-h-16 items-center justify-center gap-2 rounded-full px-3 py-2 text-center text-lg leading-tight font-bold sm:px-4 ${
-            vendida
-              ? "border-2 border-wpp bg-papel text-wpp hover:bg-arena"
-              : "bg-wpp text-white shadow-sm hover:bg-wpp-oscuro"
-          }`}
+          className="flex min-h-16 items-center justify-center gap-2 rounded-full border-2 border-wpp bg-papel px-2 py-2 text-center text-lg leading-tight font-bold text-wpp shadow-sm hover:bg-wpp hover:text-white sm:px-4"
         >
           <IconoWhatsApp className="size-7 shrink-0" />
           {textoBoton}

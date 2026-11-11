@@ -5,27 +5,38 @@
   (salvia, rosa, celeste, durazno, lavanda) y texto marrón casi negro.
   Todo el texto tiene contraste AAA (≥ 7:1) sobre su fondo.
 */
-@theme {
-  --color-crema: #fbf7f1;
-  --color-papel: #fffdfa;
-  --color-arena: #f6efe5;
-  --color-arcilla: #e7dccd;
-  --color-tinta: #2e231c;
-  --color-tinta-suave: #4d4038;
-  --color-terracota: #8a3517;
-  --color-terracota-oscura: #6e2809;
+@theme static {
+  /* Fondo crema rosado, como un mantel de lino al sol. */
+  --color-crema: #faf2ed;
+  --color-papel: #fffdfb;
+  --color-arena: #f5ebe4;
+  --color-arcilla: #eadbd2;
+  --color-tinta: #3a2a24;
+  --color-tinta-suave: #5a4740;
+  --color-terracota: #8a3d12;
+  --color-terracota-oscura: #6e2f0c;
 
-  /* Esmaltes pastel */
-  --color-salvia: #e3ecdf;
-  --color-salvia-fuerte: #b9cdb1;
-  --color-rosa: #f6e1dc;
-  --color-rosa-fuerte: #e9bfb4;
-  --color-celeste: #dfeaf2;
-  --color-celeste-fuerte: #b6cfe0;
-  --color-durazno: #f8e7d3;
-  --color-durazno-fuerte: #eccaa2;
-  --color-lavanda: #e9e3f1;
-  --color-lavanda-fuerte: #cbbfdf;
+  /* Esmaltes pastel de las tarjetas: fondo, borde y un tono oscuro para los números. */
+  --color-salvia: #eef1e7;
+  --color-salvia-fuerte: #d6ddca;
+  --color-salvia-oscura: #6f7c5c;
+  --color-rosa: #f8e7e3;
+  --color-rosa-fuerte: #eccfc8;
+  --color-rosa-oscura: #a8615a;
+  --color-celeste: #e8eef3;
+  --color-celeste-fuerte: #cfdbe5;
+  --color-celeste-oscura: #607a8a;
+  --color-durazno: #f8ebdd;
+  --color-durazno-fuerte: #ecd5bb;
+  --color-lavanda: #eeeaf3;
+  --color-lavanda-fuerte: #d9d0e5;
+
+  /* Ilustraciones */
+  --color-hoja: #a7b89c;
+  --color-hoja-oscura: #7f9673;
+  --color-flor: #f2c3c6;
+  --color-flor-oscura: #e09aa2;
+  --color-trazo: #b48a7c;
 
   --color-wpp: #146c2e;
   --color-wpp-oscuro: #0f5323;

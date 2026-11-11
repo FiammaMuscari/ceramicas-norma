@@ -7,7 +7,7 @@ import { enlacePedido } from "@/lib/enlaces";
 import { formatoPrecio } from "@/lib/precio";
 import { Actualizador } from "@/components/Actualizador";
 import { BarraWhatsApp } from "@/components/BarraWhatsApp";
-import { FondoEspirales } from "@/components/FondoEspirales";
+import { Ramillete } from "@/components/Botanica";
 import { IconoWhatsApp } from "@/components/IconoWhatsApp";
 import { TONOS } from "@/lib/tonos";
 
@@ -43,9 +43,9 @@ export async function generateMetadata({ params }: PageProps<"/pieza/[numero]">)
 
 export default function PaginaPieza({ params }: PageProps<"/pieza/[numero]">) {
   return (
-    <>
-      <FondoEspirales />
-      <main className="mx-auto max-w-5xl px-4 pt-5 pb-40 sm:px-6 sm:pt-8">
+    <div className="relative overflow-x-clip">
+      <Ramillete espejo className="absolute -top-4 -right-12 h-36 w-36 opacity-80 sm:h-56 sm:w-56" />
+      <main className="relative mx-auto max-w-5xl px-4 pt-5 pb-40 sm:px-6 sm:pt-8">
         <Link
           href="/"
           className="inline-flex min-h-14 items-center gap-2 rounded-full border-2 border-arcilla bg-papel px-5 text-xl font-bold hover:bg-arena"
@@ -56,7 +56,7 @@ export default function PaginaPieza({ params }: PageProps<"/pieza/[numero]">) {
           <Detalle params={params} />
         </Suspense>
       </main>
-    </>
+    </div>
   );
 }
 
