@@ -36,7 +36,7 @@ export function BotonInstalar() {
 
   return (
     <div className="mt-8 border-t-2 border-dashed border-arcilla pt-6">
-      <p className="text-xl">¿Querés tener esta página a mano, como una aplicación?</p>
+      <p className="text-xl">¿La querés tener a mano en tu celular?</p>
       <button
         type="button"
         onClick={() => (evento ? evento.prompt() : dialogo.current?.showModal())}

@@ -58,8 +58,7 @@ function PieDePagina() {
           Hablá con Norma
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-xl text-balance">
-          ¿Tenés una pregunta o querés una pieza a medida, con el color, el tamaño o el dibujo que te guste? Escribile:
-          te responde ella misma.
+          ¿Una pregunta, o una pieza a medida con el color o el dibujo que te guste? Te responde ella misma.
         </p>
         <div className="mx-auto mt-6 grid max-w-md gap-3">
           <a
@@ -78,10 +77,6 @@ function PieDePagina() {
           </a>
         </div>
         <BotonInstalar />
-        <p className="mt-8 text-lg text-tinta-suave">
-          <span className="font-titulo font-semibold">{config.nombreTienda}</span> · Piezas artesanales en cerámica, hechas a
-          mano
-        </p>
       </div>
     </footer>
   );
@@ -102,7 +97,7 @@ function Encabezado() {
         <span aria-hidden>• </span>Piezas artesanales en cerámica<span aria-hidden> •</span>
       </p>
       <p className="font-titulo mx-auto mt-4 max-w-xl text-xl text-balance italic sm:text-2xl">
-        Piezas únicas, hechas una por una en el taller de Norma, con paciencia y mucho cariño.
+        Hechas una por una, con paciencia y mucho cariño.
       </p>
       <Corazon className="mx-auto mt-3 h-5 w-6" />
     </header>
@@ -110,18 +105,18 @@ function Encabezado() {
 }
 
 const PASOS = [
-  { n: 1, fondo: "bg-salvia", numero: "bg-salvia-oscura", texto: <>Mirá las piezas y elegí la que te guste.</> },
+  { n: 1, fondo: "bg-salvia", numero: "bg-salvia-oscura", texto: <>Elegí la pieza que te guste.</> },
   {
     n: 2,
     fondo: "bg-rosa",
     numero: "bg-rosa-oscura",
     texto: (
       <>
-        Tocá el botón verde <strong>«Pedir por WhatsApp»</strong>.
+        Tocá <strong>«Pedir por WhatsApp»</strong>.
       </>
     ),
   },
-  { n: 3, fondo: "bg-celeste", numero: "bg-celeste-oscura", texto: <>Norma te responde y arreglan el pago y la entrega.</> },
+  { n: 3, fondo: "bg-celeste", numero: "bg-celeste-oscura", texto: <>Norma te responde y arreglan pago y entrega.</> },
 ];
 
 function ComoEncargar() {

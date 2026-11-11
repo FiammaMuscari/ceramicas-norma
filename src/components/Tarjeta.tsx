@@ -80,7 +80,6 @@ export function Tarjeta({
         <p className={`mt-1 text-2xl font-bold ${vendida ? "text-tinta-suave line-through decoration-2" : "text-terracota"}`}>
           {formatoPrecio(pieza.precio)}
         </p>
-        {vendida && <p className="mt-1 text-lg text-tinta-suave">Norma puede hacerte una parecida.</p>}
         {/* Empuja el botón al pie, así todos quedan alineados aunque los nombres tengan distinto largo */}
         <div aria-hidden className="min-h-4 flex-1" />
         <a

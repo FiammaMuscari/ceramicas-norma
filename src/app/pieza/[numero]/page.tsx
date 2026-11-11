@@ -111,8 +111,8 @@ async function Detalle({ params }: { params: Params }) {
           </p>
           <p className="text-xl">
             {vendida
-              ? "Esta pieza ya se vendió, pero Norma puede hacerte una parecida por encargo."
-              : "Pieza única, hecha a mano. Tocá el botón verde y Norma te responde por WhatsApp."}
+              ? "Ya se vendió, pero Norma puede hacerte una parecida."
+              : "Pieza única, hecha a mano."}
           </p>
           <a
             id="pedir-pieza"
