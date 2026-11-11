@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "crypto";
 import sharp from "sharp";
+import { revalidateTag } from "next/cache";
 import { almacen } from "./almacen";
 
 export type Pieza = {
@@ -29,8 +30,36 @@ const CLAVE = "inventario";
 const VACIO: Datos = { piezas: [], proximoNumero: 1, historial: [] };
 const MAX_HISTORIAL = 20;
 
+export const ETIQUETA_CATALOGO = "inventario";
+
 const leer = () => almacen().leer<Datos>(CLAVE, VACIO);
-const actualizar = <R>(fn: (d: Datos) => R) => almacen().actualizar<Datos, R>(CLAVE, VACIO, fn);
+
+/** Cambia el inventario, borra la copia en caché de la página y guarda un respaldo del día. */
+async function actualizar<R>(fn: (d: Datos) => R): Promise<R> {
+  let copia: Datos | undefined;
+  const r = await almacen().actualizar<Datos, R>(CLAVE, VACIO, (d) => {
+    const resultado = fn(d);
+    copia = d;
+    return resultado;
+  });
+  try {
+    // La página se sirve desde caché; con esto el cambio se ve en la próxima visita.
+    revalidateTag(ETIQUETA_CATALOGO, { expire: 0 });
+  } catch {
+    // Fuera de una petición (scripts) no hay caché que borrar.
+  }
+  if (copia) await guardarRespaldo(copia).catch((e) => console.error("[respaldo]", e));
+  return r;
+}
+
+/** Una copia por día (la última del día), por si algún día hay que volver atrás más de 20 cambios. */
+async function guardarRespaldo(d: Datos) {
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+  await almacen().actualizar<Partial<Datos>, void>(`respaldo-${dia}`, {}, (doc) => {
+    for (const k of Object.keys(doc)) delete (doc as Record<string, unknown>)[k];
+    Object.assign(doc, structuredClone({ ...d, historial: [] }));
+  });
+}
 
 function instantanea(d: Datos, descripcion: string) {
   d.historial.push({

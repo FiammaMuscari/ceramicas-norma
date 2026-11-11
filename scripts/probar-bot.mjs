@@ -102,7 +102,7 @@ for (const e of ["Plato rojo", "$ 7.000", "Jarrón azul", "pieza%2F4"]) {
 const paginaPieza = await (
   await fetch(BASE + "/pieza/4", { headers: { "User-Agent": "WhatsApp/2.23.20.0" } })
 ).text();
-for (const e of ["Plato rojo", "og:image", "t=vista", "Pedir por WhatsApp"]) {
+for (const e of ["Plato rojo", "og:image", "t=vista", "Pedir esta pieza"]) {
   const ok = paginaPieza.includes(e);
   if (!ok) fallas++;
   console.log(`${ok ? "✅" : "❌"} /pieza/4 tiene «${e}»`);

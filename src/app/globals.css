@@ -1,25 +1,35 @@
 @import "tailwindcss";
 
 /*
-  Paleta de taller: crema de arcilla clara, tinta marrón casi negra y terracota.
-  Todo el texto tiene contraste AAA (≥ 7:1) sobre el fondo.
+  Paleta de taller: fondo de arcilla clara, tarjetas blancas, tinta marrón casi negra y terracota.
+  Todo el texto tiene contraste AAA (≥ 7:1) sobre su fondo.
 */
 @theme {
-  --color-crema: #faf6ef;
-  --color-papel: #fffdf9;
-  --color-arcilla: #e9dccb;
-  --color-tinta: #2b1d14;
+  --color-crema: #f4ede2;
+  --color-papel: #ffffff;
+  --color-arcilla: #e3d3bd;
+  --color-arena: #faf5ee;
+  --color-tinta: #23170f;
   --color-tinta-suave: #4a3a2e;
   --color-terracota: #8f2f0d;
+  --color-terracota-oscura: #6e2309;
   --color-wpp: #146c2e;
   --color-wpp-oscuro: #0f5323;
   --font-sans: var(--font-atkinson), system-ui, sans-serif;
 }
 
 html {
-  /* Respeta el tamaño de letra que la persona eligió en su celular. */
-  font-size: 125%; /* 20px base */
+  /* Letra grande de base; respeta además el tamaño que la persona eligió en su celular. */
+  font-size: 125%; /* 20px */
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (max-width: 380px) {
+  /* Celulares muy angostos: un poquito más chica para que los botones no se corten. */
+  html {
+    font-size: 118.75%; /* 19px */
+  }
 }
 
 body {
@@ -36,6 +46,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   * {
     transition: none !important;
     animation: none !important;
@@ -43,5 +56,5 @@ body {
 }
 
 dialog::backdrop {
-  background: rgb(20 12 6 / 0.85);
+  background: rgb(20 12 6 / 0.88);
 }

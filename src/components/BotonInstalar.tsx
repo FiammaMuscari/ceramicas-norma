@@ -40,7 +40,7 @@ export function BotonInstalar() {
       <button
         type="button"
         onClick={() => (evento ? evento.prompt() : dialogo.current?.showModal())}
-        className="mt-3 min-h-16 rounded-2xl border-2 border-tinta bg-papel px-6 text-xl font-bold hover:bg-arcilla"
+        className="mt-3 inline-flex min-h-16 items-center justify-center gap-2 rounded-2xl border-2 border-tinta bg-papel px-6 text-xl font-bold hover:bg-arena"
       >
         📲 Agregar a mi celular
       </button>
@@ -61,7 +61,7 @@ export function BotonInstalar() {
         <button
           type="button"
           onClick={() => dialogo.current?.close()}
-          className="mt-6 min-h-14 w-full rounded-2xl bg-tinta text-xl font-bold text-white"
+          className="mt-6 min-h-16 w-full rounded-2xl bg-tinta text-xl font-bold text-white"
         >
           Entendido
         </button>
