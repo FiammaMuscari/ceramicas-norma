@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { config } from "@/lib/config";
 import { listarPiezas } from "@/lib/inventario";
-import { telefonoVisible } from "@/lib/telefono";
 import { Tarjeta } from "@/components/Tarjeta";
 import { Actualizador } from "@/components/Actualizador";
 import { BotonInstalar } from "@/components/BotonInstalar";
@@ -21,7 +20,7 @@ export default function Inicio() {
         </p>
       </header>
 
-      <ComoComprar tel={tel} />
+      <ComoComprar />
 
       <Suspense fallback={<p className="py-16 text-center text-2xl">Cargando las piezas…</p>}>
         <Catalogo />
@@ -37,9 +36,6 @@ export default function Inicio() {
           <IconoWhatsApp className="size-8" />
           Escribir a Norma
         </a>
-        <p className="mt-3 text-xl">
-          o al <strong className="whitespace-nowrap">{telefonoVisible(tel)}</strong>
-        </p>
         <BotonInstalar />
       </footer>
     </main>
@@ -74,7 +70,7 @@ async function Catalogo() {
   );
 }
 
-function ComoComprar({ tel }: { tel: string }) {
+function ComoComprar() {
   return (
     <section
       aria-labelledby="como-comprar"
@@ -92,7 +88,6 @@ function ComoComprar({ tel }: { tel: string }) {
       </ol>
       <p className="mt-5 border-t-2 border-dashed border-arcilla pt-4 text-xl">
         <strong>Se hace por encargo:</strong> si una pieza ya se vendió, Norma puede hacerte una parecida.
-        <span className="sr-only"> Teléfono de Norma: {telefonoVisible(tel)}.</span>
       </p>
     </section>
   );
