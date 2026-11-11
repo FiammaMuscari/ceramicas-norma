@@ -1,21 +1,37 @@
 @import "tailwindcss";
 
 /*
-  Paleta de taller: fondo de arcilla clara, tarjetas blancas, tinta marrón casi negra y terracota.
+  Paleta de taller en tonos pastel: fondo crema, tarjetas en colores de esmalte suave
+  (salvia, rosa, celeste, durazno, lavanda) y texto marrón casi negro.
   Todo el texto tiene contraste AAA (≥ 7:1) sobre su fondo.
 */
 @theme {
-  --color-crema: #f4ede2;
-  --color-papel: #ffffff;
-  --color-arcilla: #e3d3bd;
-  --color-arena: #faf5ee;
-  --color-tinta: #23170f;
-  --color-tinta-suave: #4a3a2e;
-  --color-terracota: #8f2f0d;
-  --color-terracota-oscura: #6e2309;
+  --color-crema: #fbf7f1;
+  --color-papel: #fffdfa;
+  --color-arena: #f6efe5;
+  --color-arcilla: #e7dccd;
+  --color-tinta: #2e231c;
+  --color-tinta-suave: #4d4038;
+  --color-terracota: #8a3517;
+  --color-terracota-oscura: #6e2809;
+
+  /* Esmaltes pastel */
+  --color-salvia: #e3ecdf;
+  --color-salvia-fuerte: #b9cdb1;
+  --color-rosa: #f6e1dc;
+  --color-rosa-fuerte: #e9bfb4;
+  --color-celeste: #dfeaf2;
+  --color-celeste-fuerte: #b6cfe0;
+  --color-durazno: #f8e7d3;
+  --color-durazno-fuerte: #eccaa2;
+  --color-lavanda: #e9e3f1;
+  --color-lavanda-fuerte: #cbbfdf;
+
   --color-wpp: #146c2e;
   --color-wpp-oscuro: #0f5323;
+
   --font-sans: var(--font-atkinson), system-ui, sans-serif;
+  --font-titulo: var(--font-fraunces), Georgia, serif;
 }
 
 html {
@@ -35,14 +51,21 @@ html {
 body {
   background: var(--color-crema);
   color: var(--color-tinta);
-  line-height: 1.5;
+  line-height: 1.55;
+}
+
+/* Títulos con letra de serifa suave, como un sello de taller. */
+.font-titulo {
+  font-family: var(--font-titulo);
+  font-variation-settings: "SOFT" 100;
+  letter-spacing: -0.01em;
 }
 
 /* Foco bien visible para quien navega con teclado. */
 :focus-visible {
   outline: 4px solid var(--color-terracota);
   outline-offset: 3px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -56,5 +79,5 @@ body {
 }
 
 dialog::backdrop {
-  background: rgb(20 12 6 / 0.88);
+  background: rgb(46 35 28 / 0.85);
 }

@@ -98,11 +98,34 @@ export async function guardarFoto(buffer: Buffer): Promise<string> {
       .webp({ quality: 78 })
       .toBuffer(),
   ]);
+  const { width, height } = await sharp(chica).metadata();
   await Promise.all([
     almacen().subir(`${id}-grande.webp`, grande, "image/webp"),
     almacen().subir(`${id}-chica.webp`, chica, "image/webp"),
+    width && height ? guardarMedidas({ [id]: [width, height] }) : null,
   ]);
   return id;
+}
+
+/** Ancho y alto de cada foto, para que la página reserve el lugar justo y no salte al cargar. */
+export type Medidas = Record<string, [number, number]>;
+
+export function leerMedidas() {
+  return almacen().leer<Medidas>("medidas-fotos", {});
+}
+
+export function guardarMedidas(nuevas: Medidas) {
+  return almacen().actualizar<Medidas, void>("medidas-fotos", {}, (d) => {
+    Object.assign(d, nuevas);
+  });
+}
+
+/** Medidas de una foto ya guardada (para las fotos subidas antes de que existiera esto). */
+export async function medirFoto(id: string): Promise<[number, number] | null> {
+  const foto = await leerFoto(id, "chica");
+  if (!foto) return null;
+  const { width, height } = await sharp(foto).metadata();
+  return width && height ? [width, height] : null;
 }
 
 const idValido = (id: string) => /^[0-9a-f-]{36}$/.test(id);

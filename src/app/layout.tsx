@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Atkinson_Hyperlegible } from "next/font/google";
+import { Atkinson_Hyperlegible, Fraunces } from "next/font/google";
 import "./globals.css";
 
 // Tipografía diseñada para personas con baja visión.
@@ -7,6 +7,13 @@ const atkinson = Atkinson_Hyperlegible({
   variable: "--font-atkinson",
   subsets: ["latin"],
   weight: ["400", "700"],
+});
+
+// Títulos: serifa suave, cálida, como una pieza hecha a mano.
+const fraunces = Fraunces({
+  variable: "--font-fraunces",
+  subsets: ["latin"],
+  axes: ["SOFT"],
 });
 
 export const metadata: Metadata = {
@@ -19,14 +26,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#8f2f0d",
+  themeColor: "#fbf7f1",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es-AR" className={`${atkinson.variable} antialiased`}>
+    <html lang="es-AR" className={`${atkinson.variable} ${fraunces.variable} antialiased`}>
       <body className="min-h-dvh font-sans">{children}</body>
     </html>
   );
