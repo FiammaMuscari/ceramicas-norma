@@ -1,0 +1,5 @@
+# Nunca subir claves ni datos de prueba: las variables se cargan en Vercel aparte.
+.env*
+!.env.example
+data/
+.next/

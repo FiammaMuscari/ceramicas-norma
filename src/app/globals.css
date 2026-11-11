@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/*
+  Paleta de taller: crema de arcilla clara, tinta marrón casi negra y terracota.
+  Todo el texto tiene contraste AAA (≥ 7:1) sobre el fondo.
+*/
+@theme {
+  --color-crema: #faf6ef;
+  --color-papel: #fffdf9;
+  --color-arcilla: #e9dccb;
+  --color-tinta: #2b1d14;
+  --color-tinta-suave: #4a3a2e;
+  --color-terracota: #8f2f0d;
+  --color-wpp: #146c2e;
+  --color-wpp-oscuro: #0f5323;
+  --font-sans: var(--font-atkinson), system-ui, sans-serif;
+}
+
+html {
+  /* Respeta el tamaño de letra que la persona eligió en su celular. */
+  font-size: 125%; /* 20px base */
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-crema);
+  color: var(--color-tinta);
+  line-height: 1.5;
+}
+
+/* Foco bien visible para quien navega con teclado. */
+:focus-visible {
+  outline: 4px solid var(--color-terracota);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(20 12 6 / 0.85);
+}
