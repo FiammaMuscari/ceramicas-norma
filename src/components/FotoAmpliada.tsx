@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PiezaPublica } from "@/lib/catalogo";
+import { fondoMientrasCarga } from "@/lib/fotos";
 import { formatoPrecio } from "@/lib/precio";
 import { IconoWhatsApp } from "./IconoWhatsApp";
 
@@ -24,6 +25,14 @@ export function FotoAmpliada({
   alCerrar: () => void;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
+  const foto = useRef<HTMLImageElement>(null);
+  const [estado, setEstado] = useState<"cargando" | "lista" | "error">("cargando");
+
+  // Si la foto ya estaba guardada, puede terminar de cargar antes de que React escuche onLoad.
+  useEffect(() => {
+    const img = foto.current;
+    if (img?.complete && img.naturalWidth > 0) setEstado("lista");
+  }, []);
 
   useEffect(() => {
     const d = dialogo.current;
@@ -49,9 +58,9 @@ export function FotoAmpliada({
       ref={dialogo}
       onClick={(e) => e.target === dialogo.current && dialogo.current.close()}
       aria-label={`Foto de ${pieza.titulo}`}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-crema p-0 text-tinta sm:m-auto sm:h-auto sm:max-h-[92dvh] sm:max-w-3xl sm:overflow-hidden sm:rounded-[2rem]"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-crema p-0 text-tinta sm:m-auto sm:h-[92dvh] sm:max-h-[56rem] sm:max-w-3xl sm:overflow-hidden sm:rounded-[2rem]"
     >
-      <div className="flex h-full flex-col sm:max-h-[92dvh]">
+      <div className="flex h-full flex-col">
         <div className="flex items-center justify-between gap-3 border-b-2 border-arcilla bg-papel px-4 py-3">
           <p className="font-titulo min-w-0 text-xl leading-tight font-semibold sm:text-2xl">
             <span className="text-tinta-suave">N° {pieza.numero}</span> · {pieza.titulo}
@@ -66,15 +75,43 @@ export function FotoAmpliada({
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-arena p-3">
+        {/*
+          La foto ocupa todo este espacio desde el primer momento (no depende de que termine
+          de bajar para tener tamaño). Mientras llega la grande, se ve la chica —que ya está
+          en el celular— y un aviso de que está cargando.
+        */}
+        <div className="relative min-h-0 flex-1 bg-arena">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            ref={foto}
             src={pieza.fotoGrande}
             alt={pieza.titulo}
             width={pieza.ancho}
             height={pieza.alto}
-            className="max-h-full w-auto max-w-full rounded-[1.25rem] object-contain sm:max-h-[60dvh]"
+            fetchPriority="high"
+            onLoad={() => setEstado("lista")}
+            onError={() => setEstado("error")}
+            style={fondoMientrasCarga(pieza.fotoChica)}
+            className="absolute inset-0 size-full object-contain p-3"
           />
+          {estado !== "lista" && (
+            <p
+              role="status"
+              className="absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-papel/95 px-5 py-2.5 text-lg font-bold whitespace-nowrap shadow-md"
+            >
+              {estado === "cargando" ? (
+                <>
+                  <span
+                    aria-hidden
+                    className="size-6 shrink-0 animate-spin rounded-full border-4 border-arcilla border-t-terracota motion-reduce:animate-none"
+                  />
+                  Cargando la foto…
+                </>
+              ) : (
+                "No se pudo cargar la foto grande"
+              )}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-3 border-t-2 border-arcilla bg-papel px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:pb-4">

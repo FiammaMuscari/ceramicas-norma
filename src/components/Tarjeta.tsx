@@ -6,6 +6,7 @@ import type { PiezaPublica } from "@/lib/catalogo";
 import { enlacePedido } from "@/lib/enlaces";
 import { formatoPrecio } from "@/lib/precio";
 import { TONOS } from "@/lib/tonos";
+import { precargarFoto } from "@/lib/fotos";
 import { FotoAmpliada } from "./FotoAmpliada";
 import { IconoWhatsApp } from "./IconoWhatsApp";
 
@@ -38,6 +39,10 @@ export function Tarjeta({
       <button
         type="button"
         onClick={() => setAmpliada(true)}
+        // La foto grande empieza a bajar apenas se apoya el dedo (o el mouse), antes de abrirse.
+        onPointerDown={() => precargarFoto(pieza.fotoGrande)}
+        onPointerEnter={() => precargarFoto(pieza.fotoGrande)}
+        onFocus={() => precargarFoto(pieza.fotoGrande)}
         className="group relative block aspect-[4/3] w-full cursor-zoom-in overflow-hidden rounded-[1.5rem] bg-arena"
         aria-label={`Ver más grande la foto de ${pieza.titulo}`}
       >
