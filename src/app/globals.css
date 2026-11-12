@@ -45,6 +45,14 @@
   --font-titulo: var(--font-fraunces), Georgia, serif;
 }
 
+/*
+  La página es siempre clara: si el celular está en modo oscuro, el navegador
+  no debe invertir los colores pastel (Chrome en Android lo hace solo).
+*/
+:root {
+  color-scheme: only light;
+}
+
 html {
   /* Letra grande de base; respeta además el tamaño que la persona eligió en su celular. */
   font-size: 125%; /* 20px */
