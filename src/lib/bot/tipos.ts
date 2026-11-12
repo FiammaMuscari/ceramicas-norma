@@ -39,6 +39,11 @@ export type Borrador = {
   tituloSugerido?: string;
   /** Algo se entendió con dudas: confirmar antes de publicar. */
   dudoso?: boolean;
+  /**
+   * Número que Norma dijo para esta pieza ("ítem 7"). No se usa: el número lo pone el bot,
+   * en orden y sin repetir. Se guarda solo para avisarle cuál le tocó en realidad.
+   */
+  numeroPedido?: number;
 };
 
 export type Conversacion = {
@@ -50,6 +55,8 @@ export type Conversacion = {
   fotosEnEspera?: { foto: string; texto?: string }[];
   /** Algo que el bot preguntó con el menú y espera respuesta (ej. el precio nuevo de la 3). */
   esperando?: { accion: "cambiar_precio" | "cambiar_titulo" | "cambiar_foto"; pieza: number };
+  /** Últimos mensajes de WhatsApp ya atendidos (Meta a veces reenvía el mismo, incluso a otro servidor). */
+  vistos?: string[];
   actualizado: string;
 };
 
@@ -67,6 +74,8 @@ export type Respuesta = {
 export type Adjunto = { buffer: Buffer; mime: string };
 
 export type MensajeEntrante = {
+  /** Id del mensaje en WhatsApp, para no atender dos veces el mismo. */
+  id?: string;
   de: string;
   texto?: string;
   foto?: Adjunto;

@@ -11,12 +11,13 @@ import {
   listarPiezas,
   listarVentas,
   modificarPieza,
+  proximoNumero,
   type CambioVarias,
   type Pieza,
 } from "../inventario";
 import { formatoPrecio, leerPrecio } from "../precio";
 import { iaDisponible, interpretarConIA } from "./ia";
-import { interpretarConReglas, leerNumeroPieza, leerTituloYPrecio, normalizar } from "./reglas";
+import { interpretarConReglas, leerNumeroPieza, leerTituloYPrecio, normalizar, separarNumeroPedido } from "./reglas";
 import type { Boton, Borrador, Conversacion, Intencion, MensajeEntrante, Respuesta } from "./tipos";
 
 // ---------- Estado de cada conversación ----------
@@ -79,18 +80,25 @@ async function conTurno<R>(numero: string, fn: () => Promise<R>): Promise<R> {
 // Además, dentro del mismo servidor, en orden de llegada.
 let cola: Promise<unknown> = Promise.resolve();
 
-export function procesarMensaje(m: MensajeEntrante): Promise<Respuesta> {
+/** Devuelve la respuesta, o null si ese mensaje ya se había atendido (no hay que contestar de nuevo). */
+export function procesarMensaje(m: MensajeEntrante): Promise<Respuesta | null> {
   const r = cola.then(() => procesar(m));
   cola = r.catch(() => {});
   return r;
 }
 
-async function procesar(m: MensajeEntrante): Promise<Respuesta> {
+async function procesar(m: MensajeEntrante): Promise<Respuesta | null> {
   if (!esAdministrador(m.de)) return { texto: mensajeParaClientes() };
 
   const clave = m.de.replace(/\D/g, "").slice(-10);
   return conTurno(clave, async () => {
     const conv = await leerConversacion(clave);
+    // Meta reintenta si tardamos en contestar, y el reintento puede caer en otro servidor:
+    // sin esto, un "sí" repetido podría publicar o vender dos veces.
+    if (m.id) {
+      if (conv.vistos?.includes(m.id)) return null;
+      conv.vistos = [...(conv.vistos ?? []), m.id].slice(-30);
+    }
     if (Date.now() - new Date(conv.actualizado).getTime() > VENCE_BORRADOR_MS) {
       delete conv.borrador;
       delete conv.pendiente;
@@ -145,7 +153,8 @@ const B = {
 // ---------- Lógica ----------
 
 async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promise<Respuesta> {
-  const texto = m.texto?.trim() || undefined;
+  const textoOriginal = m.texto?.trim() || undefined;
+  let texto = textoOriginal;
   const avisos: string[] = [];
 
   // 1. Guardar la foto (enderezada y optimizada) antes que nada.
@@ -161,10 +170,34 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   // 2. Botones y opciones del menú.
   if (texto?.startsWith("menu:") && !fotoId) return opcionDeMenu(texto.slice(5), conv);
 
+  // 2b. Mientras carga una pieza nueva, el número que diga ("ítem 7", "es la número 7") no se usa:
+  //     los números los pone el bot, en orden y sin repetir. Si ese número no es de una pieza
+  //     que ya existe, se saca del texto (para que no termine en el nombre ni se confunda con
+  //     otra pieza) y solo se guarda para avisarle qué número le tocó.
+  let numeroPedido: number | null = null;
+  const cargando =
+    !!fotoId ||
+    (!!conv.borrador && !conv.esperando) ||
+    /\b(agreg|sub[io]|carg|public|nuevas?\b)/.test(normalizar(texto ?? ""));
+  if (cargando && texto) {
+    const { numero, resto } = separarNumeroPedido(texto);
+    if (numero !== null && !(await buscarPieza(numero))) {
+      numeroPedido = numero;
+      texto = resto || undefined;
+    }
+  }
+  // Solo dijo el número ("es la número 7"): le explicamos y seguimos donde estábamos.
+  if (numeroPedido !== null && !texto && !fotoId) {
+    const b = (conv.borrador ??= {});
+    b.numeroPedido = numeroPedido;
+    return antes([await avisoNumero(numeroPedido)], await agregar(intencionVacia("agregar"), conv, undefined, false));
+  }
+
   // 3. Varias fotos seguidas: mientras se carga una pieza, las demás esperan su turno.
   //    (Salvo que diga que es para una pieza que ya está: "foto nueva de la 3").
   if (fotoId && conv.borrador?.foto && !conv.esperando && leerNumeroPieza(normalizar(texto ?? "")) === null) {
-    (conv.fotosEnEspera ??= []).push({ foto: fotoId, texto });
+    // Se guarda el texto tal cual: cuando le toque, se vuelve a leer (con su número pedido, si dijo uno).
+    (conv.fotosEnEspera ??= []).push({ foto: fotoId, texto: textoOriginal });
     const n = conv.fotosEnEspera.length;
     const actual = await agregar(intencionVacia("agregar"), conv, undefined, false);
     return antes(
@@ -232,8 +265,27 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   // Si el bot estaba esperando la foto de una pieza nueva, la foto es para esa pieza,
   // salvo que Norma diga explícitamente a qué número va ("foto de la 3").
   if (fotoId && conv.borrador && !conv.borrador.foto && !/\d/.test(texto ?? "")) int.accion = "agregar";
+  // "Foto de la 7" cuando la 7 no existe: es una pieza nueva (la IA a veces lo toma como cambio).
+  if (fotoId && int.accion === "cambiar_foto" && int.pieza !== null && !(await buscarPieza(int.pieza))) {
+    numeroPedido ??= int.pieza;
+    int.pieza = null;
+    int.accion = "agregar";
+  }
   // Una foto siempre es para una pieza nueva, salvo que diga que es para una existente.
   if (fotoId && int.accion !== "cambiar_foto") int.accion = "agregar";
+  // Que el número pedido no quede en el nombre ("Pieza 7 jarrón" → "Jarrón").
+  if (int.accion === "agregar" && int.titulo) {
+    const { numero, resto } = separarNumeroPedido(int.titulo);
+    if (numero !== null) {
+      numeroPedido ??= numero;
+      int.titulo = resto ? resto.charAt(0).toUpperCase() + resto.slice(1) : null;
+    }
+  }
+  // En un audio ("pieza siete, un jarrón…") el número aparece en lo que se escuchó.
+  if (int.accion === "agregar" && numeroPedido === null && int.transcripcion) {
+    const { numero } = separarNumeroPedido(int.transcripcion);
+    if (numero !== null && !(await buscarPieza(numero))) numeroPedido = numero;
+  }
   // Mientras carga una pieza nueva, lo que dice (nombre, precio, "es la número 3") es para ESA pieza.
   // Solo se toca una pieza existente si lo dice claro: "cambiá la 2", "la 2 ahora sale…".
   if (conv.borrador && (int.accion === "cambiar_precio" || int.accion === "cambiar_titulo") && !conv.esperando) {
@@ -257,7 +309,17 @@ async function responder(m: MensajeEntrante, conv: ConversacionGuardada): Promis
   // Lo que el menú esperaba ya llegó (o cambió de tema).
   if (int.accion !== "si" && int.accion !== "no") delete conv.esperando;
 
+  // Si al agregar dijo un número, se recuerda para avisarle en el resumen cuál le toca.
+  if (numeroPedido !== null && int.accion === "agregar") (conv.borrador ??= {}).numeroPedido = numeroPedido;
+
   return antes(avisos, await ejecutar(int, conv, fotoId, false));
+}
+
+/** Explica que los números los pone el bot, en orden, y cuál le va a tocar a la pieza. */
+async function avisoNumero(pedido: number) {
+  const n = await proximoNumero();
+  if (pedido === n) return `🔢 Sí, va a ser la *N° ${n}*.`;
+  return `🔢 Esta pieza va a ser la *N° ${n}* (no la ${pedido}): los números los pongo yo, uno detrás del otro, así nunca se repiten.`;
 }
 
 /** Siempre en el mismo orden, una cosa por vez: 1) foto, 2) nombre, 3) precio. */
@@ -529,8 +591,12 @@ async function siguienteFoto(conv: ConversacionGuardada): Promise<Respuesta | nu
   const proxima = conv.fotosEnEspera?.shift();
   if (!conv.fotosEnEspera?.length) delete conv.fotosEnEspera;
   if (!proxima) return null;
-  const { titulo, precio } = proxima.texto ? leerTituloYPrecio(proxima.texto) : { titulo: null, precio: null };
-  conv.borrador = { foto: proxima.foto };
+  // Si con esa foto dijo un número ("ítem 7"), no va al nombre: solo se recuerda para avisarle.
+  const pedido = proxima.texto ? separarNumeroPedido(proxima.texto) : { numero: null, resto: "" };
+  const usarPedido = pedido.numero !== null && !(await buscarPieza(pedido.numero));
+  const leer = usarPedido ? pedido.resto : proxima.texto;
+  const { titulo, precio } = leer ? leerTituloYPrecio(leer) : { titulo: null, precio: null };
+  conv.borrador = { foto: proxima.foto, ...(usarPedido ? { numeroPedido: pedido.numero! } : {}) };
   return agregar(intencionVacia("agregar", { titulo, precio }), conv, undefined, false);
 }
 
@@ -584,9 +650,15 @@ async function agregar(
   if (!confirmado) {
     conv.pendiente = intencionVacia("agregar");
     const revisar = b.dudoso || int.seguridad === "baja" ? "⚠️ Puede que haya escuchado mal, revisalo bien.\n\n" : "";
+    // El número se ve antes de publicar; si había pedido otro, se explica por qué no.
+    const n = await proximoNumero();
+    const numero =
+      b.numeroPedido !== undefined && b.numeroPedido !== n
+        ? `🔢 Número: *N° ${n}* _(no la ${b.numeroPedido}: los números los pongo yo, uno detrás del otro, así nunca se repiten)_`
+        : `🔢 Número: *N° ${n}*`;
     return {
       texto:
-        `${revisar}📋 ¿Está todo bien?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n\n` +
+        `${revisar}📋 ¿Está todo bien?\n\n📷 Foto ✔️\n🏷️ Nombre: *${b.titulo}*\n💲 Precio: *${formatoPrecio(b.precio!)}*\n${numero}\n\n` +
         "Tocá *Sí, publicar* (o respondé SÍ) para ponerla en la página.\n\n¿Querés cambiar algún dato? Tocá *Cambiar algo*, o decímelo: «el nombre es Taza grande», «sale 9 mil»." +
         espera,
       botones: [

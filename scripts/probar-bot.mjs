@@ -11,6 +11,7 @@ async function paso(descripcion, { texto, img, audio, quien = "norma" }, ...espe
   const form = new FormData();
   form.set("quien", quien);
   form.set("sinIA", "1");
+  if (process.env.SIMULADOR_CLAVE) form.set("clave", process.env.SIMULADOR_CLAVE);
   if (texto) form.set("texto", texto);
   if (img) form.set("foto", new Blob([img], { type: "image/jpeg" }), "foto.jpg");
   if (audio) form.set("audio", new Blob([new Uint8Array(1000)], { type: "audio/ogg" }), "a.ogg");
@@ -21,7 +22,8 @@ async function paso(descripcion, { texto, img, audio, quien = "norma" }, ...espe
     ...(botones ?? []).map((b) => `[${b.titulo}]`),
     ...(lista ? [`☰ ${lista.boton}`, ...lista.opciones.map((o) => `• ${o.titulo}`)] : []),
   ].join("\n");
-  const faltan = esperado.filter((e) => !r.includes(e));
+  // "!texto" = eso NO tiene que aparecer.
+  const faltan = esperado.filter((e) => (e.startsWith("!") ? r.includes(e.slice(1)) : !r.includes(e)));
   const ok = faltan.length === 0 && respuestas.length === 1;
   if (!ok) fallas++;
   console.log(`${ok ? "✅" : "❌"} ${descripcion}`);
@@ -31,8 +33,8 @@ async function paso(descripcion, { texto, img, audio, quien = "norma" }, ...espe
   }
 }
 
-const [azul, marron, verde, rojo, amarillo] = await Promise.all(
-  ["#2a5d8f", "#8b5a2b", "#3f7d3a", "#a8322d", "#d9b43c"].map(foto),
+const [azul, marron, verde, rojo, amarillo, lila, celeste, gris] = await Promise.all(
+  ["#2a5d8f", "#8b5a2b", "#3f7d3a", "#a8322d", "#d9b43c", "#9b7fb8", "#7fb3d5", "#888888"].map(foto),
 );
 
 // --- Menú y una pieza por vez ---
@@ -91,6 +93,30 @@ await paso("NO no cambia nada", { texto: "no" }, "no cambié nada");
 await paso("Texto sin sentido pide repetir", { texto: "asdkjh qwe" }, "¿Me lo repetís?", "[📋 Menú]");
 await paso("Audio que no se entiende pide repetir", { audio: true }, "¿Me lo repetís?");
 await paso("Cliente recibe el link y el número de Norma", { texto: "hola", quien: "cliente" }, "escribile directamente a Norma");
+
+// --- Números: los pone el bot, en orden, aunque Norma diga otro ---
+// (Hasta acá hubo 5 piezas: la próxima es la 6.)
+await paso("Foto con «ítem 7» va a ser la 6 y el número no queda en el nombre", { img: lila, texto: "item 7 Cuenco lila 6 mil" }, "¿Está todo bien?", "Cuenco lila", "$ 6.000", "N° 6", "no la 7", "!Item", "!Ítem");
+await paso("SÍ la publica como N° 6", { texto: "sí" }, "Publicada", "N° 6", "/pieza/6");
+await paso("Foto sola para otra pieza", { img: celeste }, "Paso 2 de 3");
+await paso("Decir solo «es la número 9» explica y sigue en el paso 2", { texto: "es la número 9" }, "va a ser la *N° 7*", "no la 9", "Paso 2 de 3");
+await paso("Nombre", { texto: "Bowl celeste" }, "Paso 3 de 3");
+await paso("Precio: el resumen muestra la N° 7", { texto: "4 mil" }, "¿Está todo bien?", "N° 7", "no la 9", "$ 4.000");
+await paso("SÍ la publica como N° 7", { texto: "sí" }, "Publicada", "N° 7");
+await paso("Foto sola (sin número)", { img: gris }, "Paso 2 de 3");
+await paso("Segunda foto con «pieza 12» queda esperando (no busca una pieza 12)", { img: azul, texto: "pieza 12 Mate 2 mil" }, "Recibí otra foto", "hay 1 esperando", "!No encontré");
+await paso("Nombre de la primera", { texto: "Taza chica" }, "Paso 3 de 3");
+await paso("Precio de la primera muestra la N° 8, sin aclaración", { texto: "3 mil" }, "N° 8", "!no la");
+await paso("SÍ publica y la que esperaba sale como N° 9", { texto: "sí" }, "N° 8", "Mate", "$ 2.000", "N° 9", "no la 12", "!Pieza 12");
+await paso("SÍ publica la N° 9", { texto: "sí" }, "Publicada", "N° 9");
+await paso("Pedir el número que justo toca no da explicaciones de más", { img: marron, texto: "pieza 10 Jarra 8 mil" }, "N° 10", "!no la");
+await paso("SÍ publica la N° 10", { texto: "sí" }, "N° 10");
+await paso("«Me equivoqué» saca la 10", { texto: "me equivoqué" }, "deshice");
+await paso("La próxima es la 11: el 10 no se vuelve a usar", { img: verde, texto: "Jarra 8 mil" }, "N° 11", "!N° 10");
+await paso("SÍ publica la N° 11", { texto: "sí" }, "Publicada", "N° 11");
+await paso("Vender una no cambia los números de las demás", { texto: "vendí la 6" }, "Cuenco lila");
+await paso("SÍ la marca vendida", { texto: "sí" }, "VENDIDA");
+await paso("La lista sigue con los mismos números", { texto: "lista" }, "N° 7", "N° 11");
 
 // --- La página ---
 const html = await (await fetch(BASE + "/")).text();

@@ -40,6 +40,25 @@ export function leerNumeroPieza(t: string): number | null {
 }
 
 /**
+ * Número que Norma le quiere poner a una pieza nueva: "ítem 7", "pieza 7", "es la número 7",
+ * "nro 7", "n° 7", "#7". Devuelve el número y el texto sin esa parte ("pieza 7 jarrón 15 mil"
+ * → 7 y "jarrón 15 mil"). Los números los pone el bot, así que solo sirve para avisarle.
+ */
+export function separarNumeroPedido(texto: string): { numero: number | null; resto: string } {
+  const re =
+    /(?:\b(?:es\s+)?(?:la|el)\s+)?(?:\b[ií]tems?|\bpiezas?|\bn[uú]mero|\bnro\.?|\bn\s?[°º]|#)\s*(\d{1,4})\b/i;
+  const m = texto.match(re);
+  if (!m) return { numero: null, resto: texto };
+  const resto = texto
+    .replace(m[0], " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/^[\s,.;:\-–]+|[\s,;:\-–]+$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { numero: Number(m[1]), resto };
+}
+
+/**
  * Varios números de pieza: "sacá la 2, la 4 y la 5", "vendí las 3 y 7".
  * No cuenta los precios ("vendí la 3 en 18 mil", "a 15000").
  */

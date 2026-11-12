@@ -80,6 +80,14 @@ export async function buscarPieza(numero: number) {
 }
 
 /**
+ * Número que va a tener la próxima pieza. Los números nunca se repiten ni se corren:
+ * aparecen en los links y en los mensajes de los compradores ("me interesa la N° 4").
+ */
+export async function proximoNumero() {
+  return (await leer()).proximoNumero;
+}
+
+/**
  * Guarda una foto: la endereza según EXIF (las fotos de celular vienen giradas),
  * la achica y la convierte a WebP en dos tamaños.
  */
@@ -189,7 +197,8 @@ export function deshacer() {
     const ultima = d.historial.pop();
     if (!ultima) return null;
     d.piezas = ultima.piezas;
-    d.proximoNumero = ultima.proximoNumero;
+    // El contador nunca vuelve atrás: un número que ya se usó (y quizás se compartió) no se repite.
+    d.proximoNumero = Math.max(d.proximoNumero, ultima.proximoNumero);
     if (ultima.ventas) d.ventas = ultima.ventas;
     return ultima.descripcion;
   });
