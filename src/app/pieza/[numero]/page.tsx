@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { config } from "@/lib/config";
-import { piezaPublica } from "@/lib/catalogo";
+import { piezaPublica, type PiezaPublica } from "@/lib/catalogo";
 import { enlacePedido } from "@/lib/enlaces";
 import { formatoPrecio } from "@/lib/precio";
 import { Actualizador } from "@/components/Actualizador";
@@ -10,6 +10,7 @@ import { BarraWhatsApp } from "@/components/BarraWhatsApp";
 import { Ramillete } from "@/components/Botanica";
 import { IconoWhatsApp } from "@/components/IconoWhatsApp";
 import { TONOS } from "@/lib/tonos";
+import { fondoMientrasCarga } from "@/lib/fotos";
 
 /**
  * Página de una sola pieza. Es el link que va en el mensaje de WhatsApp:
@@ -17,6 +18,29 @@ import { TONOS } from "@/lib/tonos";
  */
 
 type Params = PageProps<"/pieza/[numero]">["params"];
+
+/** Ficha de producto en el formato que entiende Google (schema.org). */
+function datosDeProducto(pieza: PiezaPublica) {
+  const url = `${config.urlSitio}/pieza/${pieza.numero}`;
+  return {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: pieza.titulo,
+    sku: `pieza-${pieza.numero}`,
+    image: [new URL(pieza.fotoGrande, config.urlSitio).href],
+    description: `Pieza de cerámica hecha a mano por Norma. Pieza única, N° ${pieza.numero}.`,
+    url,
+    brand: { "@type": "Brand", name: config.nombreTienda },
+    offers: {
+      "@type": "Offer",
+      url,
+      price: pieza.precio,
+      priceCurrency: "ARS",
+      availability: pieza.estado === "vendida" ? "https://schema.org/SoldOut" : "https://schema.org/InStock",
+      itemCondition: "https://schema.org/NewCondition",
+    },
+  };
+}
 
 async function piezaDe(params: Params) {
   const { numero } = await params;
@@ -26,17 +50,28 @@ async function piezaDe(params: Params) {
 
 export async function generateMetadata({ params }: PageProps<"/pieza/[numero]">): Promise<Metadata> {
   const pieza = await piezaDe(params);
-  if (!pieza) return { title: `Pieza no encontrada · ${config.nombreTienda}` };
+  // Una pieza que ya no está no tiene que aparecer en Google.
+  if (!pieza) return { title: "Pieza no encontrada", robots: { index: false } };
   const titulo = `${pieza.titulo} · ${formatoPrecio(pieza.precio)}`;
   const descripcion =
     pieza.estado === "vendida"
-      ? `Pieza N° ${pieza.numero}, ya vendida. Norma puede hacerte una parecida por encargo.`
-      : `Pieza N° ${pieza.numero}, hecha a mano por Norma. Pedila por WhatsApp.`;
+      ? `${pieza.titulo}, pieza N° ${pieza.numero} de cerámica artesanal, ya vendida. Norma puede hacerte una parecida por encargo.`
+      : `${pieza.titulo}, pieza N° ${pieza.numero} de cerámica hecha a mano por Norma. Pieza única: pedila por WhatsApp.`;
   const imagen = { url: `/api/foto/${pieza.foto}?t=vista`, alt: pieza.titulo };
+  const url = `/pieza/${pieza.numero}`;
   return {
-    title: `${titulo} · ${config.nombreTienda}`,
+    title: titulo,
     description: descripcion,
-    openGraph: { title: titulo, description: descripcion, images: [imagen], siteName: config.nombreTienda, type: "website" },
+    alternates: { canonical: url },
+    openGraph: {
+      title: titulo,
+      description: descripcion,
+      images: [imagen],
+      siteName: config.nombreTienda,
+      locale: "es_AR",
+      type: "website",
+      url,
+    },
     twitter: { card: "summary_large_image", title: titulo, description: descripcion, images: [imagen.url] },
   };
 }
@@ -91,6 +126,9 @@ async function Detalle({ params }: { params: Params }) {
             width={pieza.ancho}
             height={pieza.alto}
             fetchPriority="high"
+            // Mientras llega la foto grande se ve la chica (que suele estar ya guardada), nunca un hueco vacío.
+            // La proporción explícita le da tamaño desde el principio (Safari no lo hace solo).
+            style={{ ...fondoMientrasCarga(pieza.fotoChica), aspectRatio: `${pieza.ancho} / ${pieza.alto}` }}
             className={`h-auto max-h-[75dvh] w-full object-contain ${vendida ? "opacity-60 grayscale-[40%]" : ""}`}
           />
           <span className="absolute top-4 left-4 rounded-full bg-papel/95 px-3 py-0.5 text-xl font-bold shadow-sm">
@@ -124,6 +162,11 @@ async function Detalle({ params }: { params: Params }) {
           </a>
         </div>
       </article>
+      {/* Datos de producto para Google (nombre, foto, precio y si está disponible). */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(datosDeProducto(pieza)).replace(/</g, "\\u003c") }}
+      />
       <BarraWhatsApp
         href={enlace}
         texto={vendida ? "Encargar una parecida" : "Pedir esta pieza"}

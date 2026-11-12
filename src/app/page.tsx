@@ -155,9 +155,35 @@ async function Catalogo() {
   const disponibles = piezas.filter((p) => p.estado === "disponible");
   const vendidas = piezas.filter((p) => p.estado === "vendida");
 
+  // Para Google: qué es este sitio y qué piezas hay (con link a cada una).
+  const datos = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    name: config.nombreTienda,
+    url: config.urlSitio,
+    description: "Piezas de cerámica artesanal hechas a mano por Norma.",
+    image: `${config.urlSitio}/compartir.png`,
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "Piezas disponibles",
+      itemListElement: disponibles.map((p) => ({
+        "@type": "Offer",
+        url: `${config.urlSitio}/pieza/${p.numero}`,
+        price: p.precio,
+        priceCurrency: "ARS",
+        availability: "https://schema.org/InStock",
+        itemOffered: { "@type": "Product", name: p.titulo, image: new URL(p.fotoGrande, config.urlSitio).href },
+      })),
+    },
+  };
+
   return (
     <>
       <Actualizador />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(datos).replace(/</g, "\\u003c") }}
+      />
       {piezas.length === 0 ? (
         <p className="mt-12 rounded-[2rem] border-2 border-arcilla bg-papel px-6 py-16 text-center text-2xl">
           Pronto vas a ver acá las piezas de Norma.
