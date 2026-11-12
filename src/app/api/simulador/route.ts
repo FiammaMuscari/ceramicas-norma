@@ -1,6 +1,7 @@
 import { config } from "@/lib/config";
 import { procesarMensaje } from "@/lib/bot/motor";
 import type { Adjunto } from "@/lib/bot/tipos";
+import { mismoTexto } from "@/lib/seguridad";
 
 /**
  * Simula un mensaje de WhatsApp. Usa exactamente el mismo motor que el bot real,
@@ -12,7 +13,7 @@ import type { Adjunto } from "@/lib/bot/tipos";
  */
 function autorizado(request: Request, form: FormData) {
   const clave = process.env.SIMULADOR_CLAVE;
-  if (clave) return form.get("clave") === clave;
+  if (clave) return mismoTexto(String(form.get("clave") ?? ""), clave);
   const h = request.headers;
   // Next agrega x-forwarded-* incluso en local; el túnel de Cloudflare agrega cf-connecting-ip
   // y un hosting cambia el host, así que miramos esos dos.
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
       audio: await adjunto("audio"),
       sinIA: form.get("sinIA") === "1",
     });
+    // Sin id de mensaje nunca es "repetido", pero por las dudas.
+    if (!r) return Response.json({ respuestas: ["(mensaje repetido, no respondo)"] });
     return Response.json({ respuestas: [r.texto], botones: r.botones, lista: r.lista });
   } catch (e) {
     return Response.json({ respuestas: [`Error: ${(e as Error).message}`] }, { status: 400 });

@@ -2,6 +2,12 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { after } from "next/server";
 import { procesarMensaje } from "@/lib/bot/motor";
 import type { Adjunto, MensajeEntrante, Respuesta } from "@/lib/bot/tipos";
+import { mismoTexto } from "@/lib/seguridad";
+
+/** Los avisos de Meta son chicos (las fotos y audios se bajan aparte): más que esto es raro. */
+const MAX_AVISO = 1024 * 1024;
+/** Fotos y audios de más de 16 MB no se bajan (WhatsApp tampoco los permite). */
+const MAX_ARCHIVO = 16 * 1024 * 1024;
 
 /**
  * Webhook de WhatsApp Cloud API (Meta).
@@ -12,7 +18,8 @@ const GRAPH = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION |
 // Meta llama a esto una vez para verificar el webhook.
 export async function GET(request: Request) {
   const p = new URL(request.url).searchParams;
-  if (p.get("hub.mode") === "subscribe" && p.get("hub.verify_token") === process.env.WHATSAPP_VERIFY_TOKEN) {
+  const token = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (token && p.get("hub.mode") === "subscribe" && mismoTexto(p.get("hub.verify_token") ?? "", token)) {
     return new Response(p.get("hub.challenge") ?? "", { status: 200 });
   }
   return new Response("Token inválido", { status: 403 });
@@ -50,7 +57,11 @@ function firmaValida(request: Request, crudo: string, firma: string | null) {
 }
 
 export async function POST(request: Request) {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_AVISO) {
+    return new Response("Demasiado grande", { status: 413 });
+  }
   const crudo = await request.text();
+  if (crudo.length > MAX_AVISO) return new Response("Demasiado grande", { status: 413 });
   if (!firmaValida(request, crudo, request.headers.get("x-hub-signature-256"))) {
     return new Response("Firma inválida", { status: 401 });
   }
@@ -78,7 +89,8 @@ export async function POST(request: Request) {
           await enviar(m.from, { texto: "Por ahora entiendo fotos, audios y mensajes de texto 🙂" });
           continue;
         }
-        await enviar(m.from, await procesarMensaje(entrada));
+        const respuesta = await procesarMensaje({ ...entrada, id: m.id });
+        if (respuesta) await enviar(m.from, respuesta); // null = ya se había contestado
       } catch (e) {
         console.error("[whatsapp] error:", e);
       }
@@ -105,6 +117,11 @@ async function descargar(mediaId: string, mime: string): Promise<Adjunto> {
   const auth = { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` };
   const info = await fetch(`${GRAPH}/${mediaId}`, { headers: auth }).then((r) => r.json());
   if (!info?.url) throw new Error(`Meta no dio la dirección del archivo ${mediaId}: ${JSON.stringify(info).slice(0, 200)}`);
+  if (Number(info.file_size ?? 0) > MAX_ARCHIVO) throw new Error(`Archivo ${mediaId} demasiado grande`);
+  // El token de WhatsApp solo se manda a los servidores de Meta.
+  const host = new URL(info.url).hostname;
+  if (!/(^|\.)(fbsbx\.com|facebook\.com|whatsapp\.net|fbcdn\.net)$/.test(host))
+    throw new Error(`Dirección de archivo inesperada: ${host}`);
   const res = await fetch(info.url, { headers: auth });
   if (!res.ok) throw new Error(`No pude descargar el archivo ${mediaId}`);
   return { buffer: Buffer.from(await res.arrayBuffer()), mime };
