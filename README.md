@@ -13,14 +13,18 @@ Norma y cada comprador, como siempre.
 </p>
 
 <p align="center">
-  <img src="docs/img/piezas.png" alt="Piezas disponibles, cada una con su número, foto, precio y botón de WhatsApp">
+  <a href="https://ceramicas-norma.vercel.app/"><b>🌸 Ver la página: ceramicas-norma.vercel.app</b></a>
 </p>
 
-<p align="center">
-  <img src="docs/img/portada-celular.png" alt="La página en un celular" width="260">
-  <img src="docs/img/foto-ampliada.png" alt="Una foto ampliada" width="260">
-  <img src="docs/img/bot.png" alt="Conversación con el bot" width="260">
-</p>
+## Índice
+
+- [Cómo funciona, en tres pasos](#cómo-funciona-en-tres-pasos)
+- [Así se ve la página](#así-se-ve-la-página)
+- [Qué le puede decir Norma al bot](#qué-le-puede-decir-norma-al-bot)
+- [La app en el celular (PWA)](#la-app-en-el-celular-pwa)
+- [Cambiar el número de WhatsApp](#cambiar-el-número-de-whatsapp)
+- [Con qué está hecho](#con-qué-está-hecho)
+- [Para programadores](#para-programadores)
 
 ---
 
@@ -34,6 +38,34 @@ Norma y cada comprador, como siempre.
 
 Cuando Norma vende algo, le avisa al bot («vendí la 3»). La pieza **no se borra**: baja a la
 sección «Ya vendidas», con un cartel de «Vendida», y el botón cambia a «Encargar una parecida».
+
+## Así se ve la página
+
+**En la computadora:** las piezas disponibles, cada una con su número, su foto, su precio y el
+botón de WhatsApp.
+
+<p align="center">
+  <img src="docs/img/piezas.png" alt="Piezas disponibles, cada una con su número, foto, precio y botón de WhatsApp">
+</p>
+
+**En el celular:**
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/img/portada-celular.png" alt="La portada en un celular" width="170"></td>
+    <td align="center"><img src="docs/img/pieza.png" alt="Página de una pieza" width="170"></td>
+    <td align="center"><img src="docs/img/foto-ampliada.png" alt="Una foto ampliada" width="170"></td>
+    <td align="center"><img src="docs/img/vendida.png" alt="Una pieza vendida" width="170"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>La portada</sub></td>
+    <td align="center"><sub>Una pieza</sub></td>
+    <td align="center"><sub>La foto ampliada</sub></td>
+    <td align="center"><sub>Una pieza vendida</sub></td>
+  </tr>
+</table>
+
+---
 
 ## Qué le puede decir Norma al bot
 
@@ -53,16 +85,16 @@ escritas o en audio:
 
 **Siempre pide un «sí» antes de cambiar algo en la página.**
 
-### Así se ve en WhatsApp
+### El menú del bot
 
-A la izquierda, Norma manda un **audio** («quiero cambiar la foto del set de mate»): el bot le
-muestra lo que escuchó, le pide la foto nueva y antes de cambiarla le pregunta con botones
-**✅ Sí / ❌ No**. A la derecha, las **estadísticas de ventas** que le da al tocar «Mis ventas».
+Así le aparece a Norma cuando escribe **hola** (captura del simulador de WhatsApp):
 
 <p align="center">
-  <img src="docs/img/bot-audio.jpg" alt="Norma manda un audio y una foto; el bot pide confirmar con botones Sí y No" width="300">
-  <img src="docs/img/bot-ventas.jpg" alt="Resumen de ventas del bot: este mes, mes pasado, total, venta más grande y últimas ventas" width="300">
+  <img src="docs/img/bot.png" alt="El bot saluda a Norma y le muestra el menú: agregar piezas, vendí una pieza, cambiar una pieza, sacar piezas, mis ventas, ver mis piezas y me equivoqué" width="280">
 </p>
+
+Con un **audio** funciona igual: el bot le muestra lo que escuchó y, antes de cambiar nada, le
+pregunta con botones **✅ Sí / ❌ No**.
 
 ### Estadísticas de ventas
 
@@ -90,6 +122,8 @@ pieza de la página.
 
 ## La app en el celular (PWA)
 
+<img src="docs/img/icono.png" alt="Ícono de la app" width="96" align="right">
+
 La página se puede **instalar en el celular como si fuera una app**, sin pasar por ninguna tienda.
 Queda un ícono (el florero 🌸) en la pantalla de inicio y se abre a pantalla completa, sin la barra
 del navegador. Esto se llama **PWA** (aplicación web progresiva).
@@ -99,13 +133,10 @@ del navegador. Esto se llama **PWA** (aplicación web progresiva).
 - **iPhone:** en Safari, botón Compartir (el cuadrado con la flecha) → «Agregar a inicio».
 
 Qué gana quien la instala:
+
 - La abre con un toque, como WhatsApp.
 - Las fotos que ya vio quedan guardadas, así carga más rápido y gasta menos datos.
 - Siempre muestra lo último: si Norma cargó algo nuevo, aparece solo.
-
-<p align="center">
-  <img src="docs/img/icono.png" alt="Ícono de la app" width="120">
-</p>
 
 ---
 
@@ -179,11 +210,6 @@ responde, pasa sola a la otra; si no hay ninguna, el bot igual funciona con text
 - Las claves van solo en Vercel y en `.env.local` (que no se sube a ningún lado).
 - La página lleva **datos para Google** (mapa del sitio, ficha de cada pieza con su precio y si está
   disponible) y **vista previa con foto** al compartir un link por WhatsApp o redes.
-
-<p align="center">
-  <img src="docs/img/pieza.png" alt="Página de una pieza" width="260">
-  <img src="docs/img/vendida.png" alt="Una pieza vendida" width="260">
-</p>
 
 ---
 
